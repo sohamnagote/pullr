@@ -8,6 +8,7 @@ A model is unpacked next to where it will live and moved into place only when it
 cut off can never leave half a model behind. When a model's fingerprint (SHA-256) is known, the downloaded file is
 checked against it before anything is unpacked. (python -m studio.fetch_model [language] gets one ahead of time.)"""
 import hashlib
+import os
 import shutil
 import sys
 import tarfile
@@ -178,30 +179,38 @@ def get_installed_model_bytes(lang: str) -> int:
 def check_whisper_installed() -> dict:
     """Checks if the underlying Faster-Whisper model exists, is intact, and can be loaded."""
     from pathlib import Path
-    whisper_dir = config.MODELS_DIR / "whisper"
-    # Find active model (base, tiny, small, medium)
+    whisper_dirs = [
+        config.MODELS_DIR / "whisper",
+        Path.home() / ".cache" / "huggingface" / "hub",
+        Path(os.environ["HF_HOME"]) / "hub" if os.environ.get("HF_HOME") else None
+    ]
     candidates = ["models--Systran--faster-whisper-base", "models--Systran--faster-whisper-tiny", "models--Systran--faster-whisper-medium"]
     found_model = None
     found_dir = None
-    for c in candidates:
-        candidate_dir = whisper_dir / c
-        if candidate_dir.is_dir():
-            # Check required files: model.bin (or model.safetensors), config.json, tokenizer.json, vocabulary
-            has_model = any((candidate_dir).rglob("model.bin")) or any((candidate_dir).rglob("model.safetensors"))
-            has_config = any((candidate_dir).rglob("config.json"))
-            has_vocab = any((candidate_dir).rglob("vocabulary.txt")) or any((candidate_dir).rglob("tokenizer.json"))
-            if has_model and has_config and has_vocab:
-                found_model = c
-                found_dir = candidate_dir
-                break
+    for whisper_dir in whisper_dirs:
+        if not whisper_dir or not whisper_dir.is_dir():
+            continue
+        for c in candidates:
+            candidate_dir = whisper_dir / c
+            if candidate_dir.is_dir():
+                # Check required files: model.bin (or model.safetensors), config.json, tokenizer.json, vocabulary
+                has_model = any((candidate_dir).rglob("model.bin")) or any((candidate_dir).rglob("model.safetensors"))
+                has_config = any((candidate_dir).rglob("config.json"))
+                has_vocab = any((candidate_dir).rglob("vocabulary.txt")) or any((candidate_dir).rglob("tokenizer.json"))
+                if has_model and has_config and has_vocab:
+                    found_model = c
+                    found_dir = candidate_dir
+                    break
+        if found_dir:
+            break
                 
     if not found_dir:
         return {
             "installed": False,
             "state": "missing",
             "size_bytes": 0,
-            "path": str(whisper_dir),
-            "error": "Model files (model.bin, config.json, tokenizer.json) not found in data/models/whisper."
+            "path": str(config.MODELS_DIR / "whisper"),
+            "error": "Model files (model.bin, config.json, tokenizer.json) not found in data/models/whisper or cache."
         }
         
     size_bytes = get_actual_size_bytes(found_dir)
