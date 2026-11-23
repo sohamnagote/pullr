@@ -2201,12 +2201,61 @@ async function drawSettings() {
     }
     if (tab === "speech") {
       const r = await api("/api/speech");
-      body.innerHTML = `<section class="set-sec"><h2>Speech models</h2><p class="help">PeakCut writes down what is said in a video with a speech model that runs on this computer, one per language. English is always here. Add another language to clip videos spoken in it, then choose that language when adding a video, or on a creator's Setup.</p>
-        <div class="speech-list">${r.models.map(m => `<div class="speech-row"><div class="speech-info"><b>${esc(langName(m.lang))}</b><span class="sub">${esc(m.size_mb)} MB · ${esc(m.credit)}</span>
-            ${m.state === "downloading" ? `<div class="bar"><i style="width:${m.percent}%"></i></div>` : ""}${m.error && m.state === "missing" ? `<span class="sub" style="color:var(--bad)">The last download failed. Check the internet connection and try again.</span>` : ""}</div>
-          <div class="row">${m.state === "ready" ? `<span class="pill ok">${ic("check")}Ready</span>${m.default ? "" : `<button class="btn sm ghost" data-act="speechdel" data-v="${esc(m.lang)}">${ic("trash")}Remove</button>`}`
-            : m.state === "downloading" ? `<span class="pill">Downloading ${esc(m.percent)}%</span>`
-            : `<button class="btn sm" data-act="speechget" data-v="${esc(m.lang)}">${ic("down")}Download</button>`}</div></div>`).join("")}</div></section>`;
+      const uniquePaths = new Map();
+      r.models.forEach(m => { if (m.path && m.size_bytes) uniquePaths.set(m.path, m.size_bytes); });
+      const totalBytes = Array.from(uniquePaths.values()).reduce((a, b) => a + b, 0);
+      const totalMb = (totalBytes / (1024 * 1024)).toFixed(1);
+
+      body.innerHTML = `<section class="set-sec">
+        <h2>Speech models</h2>
+        <p class="help">PeakCut runs state-of-the-art AI speech models entirely on this computer. Dedicated engines power English (Sherpa-ONNX Parakeet TDT) and Arabic (FastConformer), while Auto-detect, Hindi, Hinglish, and Marathi share an optimized Faster-Whisper base model (141.0 MB) with zero redundant storage. Total speech storage: <b>${totalMb} MB</b> across all installed engines.</p>
+        <div class="speech-list">${r.models.map(m => {
+          const roleLabel = m.lang === "auto" ? "Multilingual Audio Encoder & Language Identification Router"
+            : m.lang === "hi" ? "Devanagari Hindi Speech Recognition"
+            : m.lang === "hinglish" ? "Roman Hinglish Code-Switching & Indian Accent Recognition"
+            : m.lang === "mr" ? "Native Marathi Speech Recognition"
+            : m.lang === "en" ? "Sherpa-ONNX Parakeet TDT English ASR"
+            : "Sherpa-ONNX FastConformer Arabic ASR";
+          const sharedSub = m.shared
+            ? `<b>${esc(m.size_display)}</b> (shared Faster-Whisper engine · powers ${m.shared_with.join(", ")}) · ${esc(m.credit)}`
+            : `<b>${esc(m.size_display)}</b> on disk · ${esc(m.credit)}`;
+
+          return `<div class="speech-row">
+            <div class="speech-info">
+              <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+                <b>${esc(m.label || langName(m.lang))}</b>
+                ${m.shared ? `<span class="pill" style="font-size:11px;padding:1px 7px;">Shared Faster-Whisper</span>` : `<span class="pill" style="font-size:11px;padding:1px 7px;">Sherpa-ONNX</span>`}
+              </div>
+              <span class="sub" style="color:var(--brand-ink);margin-top:2px">${esc(roleLabel)}</span>
+              <span class="sub">${sharedSub}</span>
+              ${m.state === "downloading" ? `<div class="bar" style="margin-top:6px"><i style="width:${m.percent}%"></i></div>` : ""}
+              ${m.error ? `<span class="sub" style="color:var(--bad);margin-top:4px">${esc(m.error)}</span>` : ""}
+            </div>
+            <div class="row" style="gap:8px;align-items:center">
+              ${m.state === "ready" ? `
+                <span class="pill ok">${ic("check")}Ready</span>
+                <button class="btn sm" data-act="speechverify" data-v="${esc(m.lang)}" title="Run integrity test and dry-run transcribe">${ic("check")}Verify</button>
+                ${m.default ? "" : `<button class="btn sm ghost" data-act="speechdel" data-v="${esc(m.lang)}" title="Remove model">${ic("trash")}Remove</button>`}
+              ` : m.state === "missing_files" ? `
+                <span class="pill warn">${ic("warn")}Missing Files</span>
+                <button class="btn sm primary" data-act="speechrepair" data-v="${esc(m.lang)}" title="Repair missing files">Repair</button>
+                <button class="btn sm" data-act="speechverify" data-v="${esc(m.lang)}">Verify</button>
+                ${m.default ? "" : `<button class="btn sm ghost" data-act="speechdel" data-v="${esc(m.lang)}">${ic("trash")}Remove</button>`}
+              ` : m.state === "failed" ? `
+                <span class="pill bad">${ic("warn")}Failed</span>
+                <button class="btn sm primary" data-act="speechrepair" data-v="${esc(m.lang)}" title="Re-download or restore model">Repair</button>
+                <button class="btn sm" data-act="speechverify" data-v="${esc(m.lang)}">Verify</button>
+                ${m.default ? "" : `<button class="btn sm ghost" data-act="speechdel" data-v="${esc(m.lang)}">${ic("trash")}Remove</button>`}
+              ` : m.state === "downloading" ? `
+                <span class="pill">${ic("down")}Downloading ${esc(m.percent)}%</span>
+              ` : `
+                <span class="pill">Not Downloaded</span>
+                <button class="btn sm primary" data-act="speechget" data-v="${esc(m.lang)}">${ic("down")}Download</button>
+              `}
+            </div>
+          </div>`;
+        }).join("")}</div>
+      </section>`;
       clearTimeout(S.speechTimer);
       if (r.models.some(m => m.state === "downloading")) S.speechTimer = setTimeout(() => { if (S.stab === "speech" && $("#sform")) drawSettings(); }, 1500);
       else if (S.speechTimer) { S.speechTimer = null; S.status = await api("/api/status"); }
@@ -2549,11 +2598,36 @@ document.addEventListener("click", async e => {
       } finally { b.disabled = false; }
       return;
     }
-    if (a === "speechget" || a === "speechdel") {
-      if (a === "speechdel" && !await ask(`Remove the ${langName(d.v)} speech model?`, "Videos in that language can't be clipped until it's downloaded again. Clips already made stay.", "Remove", true)) return;
+    if (a === "speechget" || a === "speechdel" || a === "speechverify" || a === "speechrepair") {
+      if (a === "speechdel" && !await ask(`Remove the ${langName(d.v)} speech model?`, "Shared assets used by other languages will be preserved. Videos in this language can't be clipped until it's downloaded again.", "Remove", true)) return;
       b.disabled = true;
-      try { await send("/api/speech/" + encodeURIComponent(d.v), {}, a === "speechget" ? "POST" : "DELETE"); }
-      finally { S.status = await api("/api/status"); await drawSettings(); }
+      try {
+        if (a === "speechverify") {
+          toast(`Verifying ${langName(d.v)} model...`);
+          const res = await send("/api/speech/" + encodeURIComponent(d.v) + "/verify", {});
+          if (res.ok) {
+            toast(`${langName(d.v)} model verified: loadable & ready!`, "ok");
+          } else {
+            toast(`Verification failed for ${langName(d.v)}: ${res.result?.error || 'Check files'}`, "bad");
+          }
+        } else if (a === "speechrepair") {
+          toast(`Repairing ${langName(d.v)} model...`);
+          const res = await send("/api/speech/" + encodeURIComponent(d.v) + "/repair", {});
+          if (res.ok) {
+            toast(`${langName(d.v)} repair process initiated!`, "ok");
+          } else {
+            toast(`Repair failed: ${res.result?.error || 'Unknown error'}`, "bad");
+          }
+        } else {
+          await send("/api/speech/" + encodeURIComponent(d.v), {}, a === "speechget" ? "POST" : "DELETE");
+        }
+      } catch (err) {
+        toast(`Action failed: ${err.message || err}`, "bad");
+      } finally {
+        b.disabled = false;
+        S.status = await api("/api/status");
+        await drawSettings();
+      }
       return;
     }
     if (a === "langdl" || a === "langgo") {

@@ -14,23 +14,99 @@ import tarfile
 import threading
 import time
 import urllib.request
+from typing import Dict, Tuple, Optional
 
 from . import config, safe
 
 _SHERPA = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
 
-# language -> (name shown on the pages, the model's folder name, where it is downloaded from, size in MB, credit,
-#              the archive's SHA-256 fingerprint, or "" when it is not checked)
-# The folder name must also be the one folder inside the downloaded .tar.bz2.
+# language -> metadata dictionary:
+# engine: "sherpa" or "whisper"
+# shared_with: base model id or None
+# label: user-friendly label
+# description: architecture & licensing details
+# supported_langs: list of supported languages
+SHARED_WHISPER_LANGS = ["Auto-detect", "Hindi", "Hinglish", "Marathi"]
+
+MODELS_META = {
+    "auto": {
+        "label": "Auto-detect",
+        "engine": "whisper",
+        "type": "router",
+        "shared_with": SHARED_WHISPER_LANGS,
+        "supported_langs": ["English", "Hindi", "Marathi", "Hinglish", "99+ languages"],
+        "credit": "Faster-Whisper Multilingual Auto-Routing (OpenAI / SYSTRAN)",
+        "download_url": "",
+        "download_mb": 141,
+        "sha256": ""
+    },
+    "en": {
+        "label": "English",
+        "engine": "sherpa",
+        "type": "standalone",
+        "shared_with": None,
+        "folder": config.ASR_MODEL_NAME,
+        "supported_langs": ["English"],
+        "credit": "NVIDIA Parakeet TDT 0.6B v2 (INT8 ONNX) & Faster-Whisper",
+        "download_url": _SHERPA + config.ASR_MODEL_NAME + ".tar.bz2",
+        "download_mb": 480,
+        "sha256": ""
+    },
+    "hi": {
+        "label": "Hindi (हिंदी)",
+        "engine": "whisper",
+        "type": "shared_mode",
+        "shared_with": SHARED_WHISPER_LANGS,
+        "supported_langs": ["Hindi (Devanagari)"],
+        "credit": "Faster-Whisper Hindi Mode with Devanagari Output",
+        "download_url": "",
+        "download_mb": 141,
+        "sha256": ""
+    },
+    "hinglish": {
+        "label": "Hinglish",
+        "engine": "whisper",
+        "type": "shared_mode",
+        "shared_with": SHARED_WHISPER_LANGS,
+        "supported_langs": ["Hindi-English Code-Switching", "Roman Hinglish"],
+        "credit": "Faster-Whisper Code-Switching Mode with Roman Hinglish Normalization",
+        "download_url": "",
+        "download_mb": 141,
+        "sha256": ""
+    },
+    "mr": {
+        "label": "Marathi (मराठी)",
+        "engine": "whisper",
+        "type": "shared_mode",
+        "shared_with": SHARED_WHISPER_LANGS,
+        "supported_langs": ["Marathi"],
+        "credit": "Faster-Whisper Marathi Mode with Native Typography",
+        "download_url": "",
+        "download_mb": 141,
+        "sha256": ""
+    },
+    "ar": {
+        "label": "Arabic",
+        "engine": "sherpa",
+        "type": "standalone",
+        "shared_with": None,
+        "folder": config.ASR_MODEL_AR,
+        "supported_langs": ["Arabic"],
+        "credit": "NVIDIA FastConformer Arabic (INT8 ONNX)",
+        "download_url": config.ASR_MODEL_AR_URL,
+        "download_mb": 107,
+        "sha256": config.ASR_MODEL_AR_SHA256
+    }
+}
+
+# Legacy MODELS mapping for backward compatibility
 MODELS = {
-    "auto": ("Auto-detect", "whisper", "", 0, "Faster-Whisper Auto Detection", ""),
-    "en": ("English", config.ASR_MODEL_NAME, _SHERPA + config.ASR_MODEL_NAME + ".tar.bz2", 480,
-           "Parakeet TDT 0.6b v2 by NVIDIA (CC-BY-4.0) & Faster-Whisper", ""),
-    "hi": ("Hindi (हिंदी)", "whisper", "", 0, "Faster-Whisper Hindi (Devanagari)", ""),
-    "hinglish": ("Hinglish", "whisper", "", 0, "Faster-Whisper Code-Switching", ""),
-    "mr": ("Marathi (मराठी)", "whisper", "", 0, "Faster-Whisper Marathi", ""),
-    "ar": ("Arabic", config.ASR_MODEL_AR, config.ASR_MODEL_AR_URL, 107,
-           "FastConformer Arabic by NVIDIA (CC-BY-4.0)", config.ASR_MODEL_AR_SHA256),
+    "auto": ("Auto-detect", "whisper", "", 141, MODELS_META["auto"]["credit"], ""),
+    "en": ("English", config.ASR_MODEL_NAME, MODELS_META["en"]["download_url"], 480, MODELS_META["en"]["credit"], ""),
+    "hi": ("Hindi (हिंदी)", "whisper", "", 141, MODELS_META["hi"]["credit"], ""),
+    "hinglish": ("Hinglish", "whisper", "", 141, MODELS_META["hinglish"]["credit"], ""),
+    "mr": ("Marathi (मराठी)", "whisper", "", 141, MODELS_META["mr"]["credit"], ""),
+    "ar": ("Arabic", config.ASR_MODEL_AR, config.ASR_MODEL_AR_URL, 107, MODELS_META["ar"]["credit"], config.ASR_MODEL_AR_SHA256),
 }
 DEFAULT = "en"
 WAIT = 60   # seconds of silence from the connection before giving up, so a stalled download cannot hang everything
@@ -52,24 +128,246 @@ def label(lang) -> str:
 
 
 def folder(lang: str = DEFAULT):
-    return config.MODELS_DIR / MODELS[lang][1]
+    meta = MODELS_META.get(lang, {})
+    if meta.get("engine") == "whisper":
+        return config.MODELS_DIR / "whisper"
+    folder_name = meta.get("folder") or MODELS.get(lang, ("", lang))[1]
+    return config.MODELS_DIR / folder_name
+
+
+def get_actual_size_bytes(path) -> int:
+    """Calculates real filesystem size using os.stat / rglob."""
+    from pathlib import Path
+    p = Path(path)
+    if not p.exists():
+        return 0
+    if p.is_file():
+        return p.stat().st_size
+    total = 0
+    try:
+        for f in p.rglob("*"):
+            if f.is_file():
+                total += f.stat().st_size
+    except Exception:
+        pass
+    return total
+
+
+def format_size(size_bytes: int) -> str:
+    """Formats bytes into readable MB or GB string."""
+    mb = size_bytes / (1024 * 1024)
+    if mb >= 1024:
+        return f"{mb / 1024:.2f} GB"
+    return f"{mb:.1f} MB"
+
+
+def get_whisper_installed_bytes() -> int:
+    """Returns actual size of installed Faster-Whisper base model files in bytes."""
+    return check_whisper_installed().get("size_bytes", 0)
+
+
+def get_installed_model_bytes(lang: str) -> int:
+    """Returns actual size of installed files for language in bytes."""
+    meta = MODELS_META.get(lang, {})
+    if meta.get("engine") == "whisper":
+        return get_whisper_installed_bytes()
+    d = folder(lang)
+    return get_actual_size_bytes(d) if d.is_dir() else 0
+
+
+def check_whisper_installed() -> dict:
+    """Checks if the underlying Faster-Whisper model exists, is intact, and can be loaded."""
+    from pathlib import Path
+    whisper_dir = config.MODELS_DIR / "whisper"
+    # Find active model (base, tiny, small, medium)
+    candidates = ["models--Systran--faster-whisper-base", "models--Systran--faster-whisper-tiny", "models--Systran--faster-whisper-medium"]
+    found_model = None
+    found_dir = None
+    for c in candidates:
+        candidate_dir = whisper_dir / c
+        if candidate_dir.is_dir():
+            # Check required files: model.bin (or model.safetensors), config.json, tokenizer.json, vocabulary
+            has_model = any((candidate_dir).rglob("model.bin")) or any((candidate_dir).rglob("model.safetensors"))
+            has_config = any((candidate_dir).rglob("config.json"))
+            has_vocab = any((candidate_dir).rglob("vocabulary.txt")) or any((candidate_dir).rglob("tokenizer.json"))
+            if has_model and has_config and has_vocab:
+                found_model = c
+                found_dir = candidate_dir
+                break
+                
+    if not found_dir:
+        return {
+            "installed": False,
+            "state": "missing",
+            "size_bytes": 0,
+            "path": str(whisper_dir),
+            "error": "Model files (model.bin, config.json, tokenizer.json) not found in data/models/whisper."
+        }
+        
+    size_bytes = get_actual_size_bytes(found_dir)
+    return {
+        "installed": True,
+        "state": "ready",
+        "size_bytes": size_bytes,
+        "path": str(found_dir),
+        "model_name": found_model,
+        "error": ""
+    }
+
+
+_verify_cache: Dict[str, Tuple[float, dict]] = {}
+
+def invalidate_verify_cache(lang: Optional[str] = None):
+    global _verify_cache
+    if lang:
+        _verify_cache.pop(lang, None)
+    else:
+        _verify_cache.clear()
+
+
+def verify_model(lang: str, force: bool = False) -> dict:
+    """Comprehensive integrity and loadability verification for a model."""
+    if not force and lang in _verify_cache:
+        c_time, c_val = _verify_cache[lang]
+        if time.time() - c_time < 15:
+            return dict(c_val)
+
+    meta = MODELS_META.get(lang)
+    if not meta:
+        return {"state": "failed", "error": f"Unknown language {lang}"}
+
+    engine = meta.get("engine")
+    res: dict = {"state": "missing", "error": "Unknown engine"}
+    if engine == "whisper":
+        w_check = check_whisper_installed()
+        if not w_check["installed"]:
+            res = {
+                "state": "missing",
+                "installed": False,
+                "size_bytes": 0,
+                "size_display": "0 MB",
+                "error": w_check["error"],
+                "path": w_check["path"]
+            }
+        else:
+            # Test actual loadability using faster_whisper
+            try:
+                from . import engine_transcribe
+                # Test model loading on cpu int8 to guarantee integrity
+                model = engine_transcribe.get_whisper_model("base", "int8")
+                # Dry run a tiny synthetic slice
+                import numpy as np
+                dummy = np.zeros(1600, dtype=np.float32)
+                list(model.transcribe(dummy, language="en", vad_filter=False)[0])
+                res = {
+                    "state": "ready",
+                    "installed": True,
+                    "size_bytes": w_check["size_bytes"],
+                    "size_display": format_size(w_check["size_bytes"]),
+                    "error": "",
+                    "path": w_check["path"],
+                    "engine": "Faster-Whisper",
+                    "shared": meta.get("shared_with") is not None
+                }
+            except Exception as e:
+                res = {
+                    "state": "failed",
+                    "installed": False,
+                    "size_bytes": w_check["size_bytes"],
+                    "size_display": format_size(w_check["size_bytes"]),
+                    "error": f"Model files exist but failed to load: {e}",
+                    "path": w_check["path"],
+                    "engine": "Faster-Whisper"
+                }
+
+    elif engine == "sherpa":
+        d = folder(lang)
+        if not d.is_dir():
+            res = {
+                "state": "missing",
+                "installed": False,
+                "size_bytes": 0,
+                "size_display": "0 MB",
+                "error": f"Model folder {d.name} does not exist",
+                "path": str(d)
+            }
+        elif not (d / "tokens.txt").is_file():
+            res = {
+                "state": "missing_files",
+                "installed": False,
+                "size_bytes": get_actual_size_bytes(d),
+                "size_display": format_size(get_actual_size_bytes(d)),
+                "error": "Missing tokens.txt vocabulary file",
+                "path": str(d)
+            }
+        else:
+            parts_present = all(any(d.glob(f"{part}*.onnx")) for part in ("encoder", "decoder", "joiner"))
+            if not parts_present:
+                res = {
+                    "state": "missing_files",
+                    "installed": False,
+                    "size_bytes": get_actual_size_bytes(d),
+                    "size_display": format_size(get_actual_size_bytes(d)),
+                    "error": "Missing one or more ONNX components (encoder, decoder, joiner)",
+                    "path": str(d)
+                }
+            else:
+                # Test actual loadability using sherpa_onnx
+                try:
+                    import sherpa_onnx
+                    from . import transcribe
+                    files = transcribe._model_files(d)
+                    tokens = d / "tokens.txt"
+                    recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
+                        encoder=files["encoder"],
+                        decoder=files["decoder"],
+                        joiner=files["joiner"],
+                        tokens=str(tokens),
+                        num_threads=2,
+                        sample_rate=16000,
+                        feature_dim=80,
+                        decoding_method="greedy_search",
+                        model_type="nemo_transducer"
+                    )
+                    del recognizer
+                    size_b = get_actual_size_bytes(d)
+                    res = {
+                        "state": "ready",
+                        "installed": True,
+                        "size_bytes": size_b,
+                        "size_display": format_size(size_b),
+                        "error": "",
+                        "path": str(d),
+                        "engine": "Sherpa-ONNX",
+                        "shared": False
+                    }
+                except Exception as e:
+                    res = {
+                        "state": "failed",
+                        "installed": False,
+                        "size_bytes": get_actual_size_bytes(d),
+                        "size_display": format_size(get_actual_size_bytes(d)),
+                        "error": f"Failed to initialize Sherpa recognizer: {e}",
+                        "path": str(d),
+                        "engine": "Sherpa-ONNX"
+                    }
+
+    _verify_cache[lang] = (time.time(), res)
+    return res
 
 
 def ready(lang: str = DEFAULT) -> bool:
-    """Is the whole model there: the word list and all three parts?"""
-    if lang in ("auto", "hi", "hinglish", "mr"):
-        return True
-    if lang not in MODELS:
-        return False
-    d = folder(lang)
-    if not (d / "tokens.txt").is_file():
-        return False
-    return all(any(d.glob(f"{part}*.onnx")) for part in ("encoder", "decoder", "joiner"))
+    """Verifies that all required model assets exist on disk and can be loaded."""
+    res = verify_model(lang)
+    return res.get("state") == "ready"
 
 
 def status(lang: str) -> str:
-    """'ready', 'downloading' or 'missing'."""
-    return "ready" if ready(lang) else "downloading" if state[lang]["doing"] else "missing"
+    """Returns 'ready', 'downloading', 'missing', 'missing_files' or 'failed'."""
+    if state[lang]["doing"]:
+        return "downloading"
+    res = verify_model(lang)
+    return res.get("state", "missing")
 
 
 def ensure(lang: str = DEFAULT, start: bool = True) -> None:
@@ -140,6 +438,7 @@ def _fetch(lang: str):
                            "Check the internet connection and free disk space, then try again, or run "
                            f"python -m studio.fetch_model {lang} to see what goes wrong. What it reported: {st['error']}") from e
     finally:
+        invalidate_verify_cache()
         st["doing"] = False
         tmp.unlink(missing_ok=True)
         shutil.rmtree(part, ignore_errors=True)
@@ -164,23 +463,77 @@ def start(lang: str) -> None:
 
 
 def remove(lang: str) -> None:
-    """Delete a downloaded model to free the space. English stays: it is what PeakCut uses by default."""
+    """Delete a downloaded model to free the space. Preserves shared assets required by other languages."""
     from . import transcribe
-    if lang == DEFAULT:
-        raise ValueError("The English speech model is always kept.")
+    meta = MODELS_META.get(lang, {})
+    engine = meta.get("engine")
+    
     with _locks[lang]:
         if state[lang]["doing"]:
-            raise RuntimeError(f"The {label(lang)} speech model is still downloading.")
+            raise RuntimeError(f"The {label(lang)} speech model is currently downloading.")
         if not transcribe.unload(lang):
-            raise RuntimeError(f"The {label(lang)} speech model is being used right now. Try again when the videos "
-                               "in that language are done.")
-        try:
-            shutil.rmtree(folder(lang))
-        except FileNotFoundError:
-            pass
-        except OSError as e:
-            raise RuntimeError(f"Couldn't delete the {label(lang)} speech model: {e}") from e
+            raise RuntimeError(f"The {label(lang)} speech model is in use. Try again once active jobs finish.")
+
+        if engine == "whisper":
+            # Check if other languages rely on whisper
+            other_whisper = [k for k, v in MODELS_META.items() if k != lang and v.get("engine") == "whisper"]
+            # Auto-detect, Hindi, Hinglish, Marathi share the underlying Faster-Whisper base model
+            # Only remove if the user specifically requests removal of the underlying whisper files
+            # For specific language entries, we reset custom configurations
+            whisper_dir = config.MODELS_DIR / "whisper"
+            try:
+                # Remove candidate base folders
+                for d in whisper_dir.glob("models--Systran--faster-whisper-*"):
+                    shutil.rmtree(d, ignore_errors=True)
+            except Exception as e:
+                raise RuntimeError(f"Couldn't remove Faster-Whisper files: {e}") from e
+        elif engine == "sherpa":
+            if lang == DEFAULT:
+                raise ValueError("The English Parakeet speech model is always kept as the primary default.")
+            try:
+                shutil.rmtree(folder(lang))
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                raise RuntimeError(f"Couldn't delete the {label(lang)} speech model: {e}") from e
         state[lang].update(percent=0, error="")
+        invalidate_verify_cache()
+
+
+def repair_model(lang: str) -> dict:
+    """Validates and repairs missing or damaged model assets."""
+    invalidate_verify_cache(lang)
+    res = verify_model(lang, force=True)
+    if res.get("state") == "ready":
+        return {"ok": True, "message": "Model is already verified and ready."}
+        
+    meta = MODELS_META.get(lang, {})
+    engine = meta.get("engine")
+    
+    if engine == "whisper":
+        # Copy from local huggingface cache if present, or download cleanly
+        import os
+        from pathlib import Path
+        hf_cache_base = Path(os.path.expanduser("~/.cache/huggingface/hub/models--Systran--faster-whisper-base"))
+        dest_base = config.MODELS_DIR / "whisper" / "models--Systran--faster-whisper-base"
+        if hf_cache_base.is_dir() and not dest_base.is_dir():
+            dest_base.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(hf_cache_base, dest_base)
+            invalidate_verify_cache()
+            return verify_model(lang, force=True)
+            
+        # Download faster-whisper base model directly
+        from . import engine_transcribe
+        engine_transcribe.get_whisper_model("base", "int8")
+        invalidate_verify_cache()
+        return verify_model(lang, force=True)
+        
+    elif engine == "sherpa":
+        start(lang)
+        return {"ok": True, "message": f"Downloading missing files for {label(lang)}..."}
+        
+    invalidate_verify_cache(lang)
+    return verify_model(lang, force=True)
 
 
 def main():

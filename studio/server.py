@@ -617,7 +617,16 @@ def status(request: Request):
 def _speech_brief() -> dict:
     """Which spoken languages can be transcribed here: for the language choice when adding a video."""
     from . import fetch_model
-    return {k: {"label": m[0], "size_mb": m[3], "state": fetch_model.status(k)} for k, m in fetch_model.MODELS.items()}
+    brief = {}
+    for k, meta in fetch_model.MODELS_META.items():
+        v = fetch_model.verify_model(k)
+        brief[k] = {
+            "label": meta["label"],
+            "size_mb": round(v.get("size_bytes", 0) / (1024 * 1024), 1),
+            "size_display": v.get("size_display", "0 MB"),
+            "state": v.get("state", "missing")
+        }
+    return brief
 
 
 # ================================================================ videos
@@ -1434,9 +1443,28 @@ def _speech_lang(lang: str) -> str:
 def speech_list(request: Request):
     _admin(request)
     from . import fetch_model
-    return {"models": [{"lang": k, "label": m[0], "size_mb": m[3], "credit": m[4], "state": fetch_model.status(k),
-                        "percent": fetch_model.state[k]["percent"], "error": fetch_model.state[k]["error"],
-                        "default": k == fetch_model.DEFAULT} for k, m in fetch_model.MODELS.items()]}
+    items = []
+    for k, meta in fetch_model.MODELS_META.items():
+        v = fetch_model.verify_model(k)
+        items.append({
+            "lang": k,
+            "label": meta["label"],
+            "engine": v.get("engine") or meta.get("engine", "whisper"),
+            "type": meta.get("type", "standalone"),
+            "shared": meta.get("shared_with") is not None,
+            "shared_with": meta.get("shared_with"),
+            "supported_langs": meta.get("supported_langs", []),
+            "credit": meta.get("credit", ""),
+            "path": v.get("path", ""),
+            "size_bytes": v.get("size_bytes", 0),
+            "size_mb": round(v.get("size_bytes", 0) / (1024 * 1024), 1),
+            "size_display": v.get("size_display", "0 MB"),
+            "state": v.get("state", "missing"),
+            "error": v.get("error", "") or fetch_model.state[k]["error"],
+            "percent": fetch_model.state[k]["percent"],
+            "default": k == fetch_model.DEFAULT
+        })
+    return {"models": items}
 
 
 @app.post("/api/speech/{lang}")
@@ -1446,6 +1474,26 @@ def speech_download(request: Request, lang: str):
     fetch_model.start(_speech_lang(lang))
     ctx.bump()
     return speech_list(request)
+
+
+@app.post("/api/speech/{lang}/verify")
+def speech_verify(request: Request, lang: str):
+    """Deep verification of model files and loading capabilities."""
+    _admin(request)
+    from . import fetch_model
+    res = fetch_model.verify_model(_speech_lang(lang), force=True)
+    ctx.bump()
+    return {"ok": res.get("state") == "ready", "result": res}
+
+
+@app.post("/api/speech/{lang}/repair")
+def speech_repair(request: Request, lang: str):
+    """Repairs missing or corrupted model assets."""
+    _admin(request)
+    from . import fetch_model
+    res = fetch_model.repair_model(_speech_lang(lang))
+    ctx.bump()
+    return {"ok": True, "result": res}
 
 
 @app.delete("/api/speech/{lang}")

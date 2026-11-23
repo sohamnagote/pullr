@@ -239,6 +239,13 @@ def get_whisper_model(model_size: str = "base", compute_type: str = "int8"):
             threads = int(os.environ.get("PEAKCUT_ASR_THREADS", 4))
             download_dir = str(Path(os.environ.get("PEAKCUT_DATA", "data")) / "models" / "whisper")
             
+            # Check if model files already exist locally to prevent online network timeouts
+            local_exists = any((Path(download_dir) / f"models--Systran--faster-whisper-{model_size}").glob("model.bin")) or \
+                           any((Path(download_dir) / f"models--Systran--faster-whisper-{model_size}").glob("model.safetensors"))
+            local_only = True if local_exists else False
+            if local_only:
+                os.environ["HF_HUB_OFFLINE"] = "1"
+
             # Try loading on preferred device; if CUDA runtime libraries (cublas64_12.dll / cudnn)
             # are absent, gracefully fall back to optimized CPU int8 inference.
             loaded = False
@@ -250,7 +257,8 @@ def get_whisper_model(model_size: str = "base", compute_type: str = "int8"):
                         device="cuda",
                         compute_type=effective_compute,
                         cpu_threads=threads,
-                        download_root=download_dir
+                        download_root=download_dir,
+                        local_files_only=local_only
                     )
                     # Test a dry transcribe on 0.1s silence to ensure cuBLAS linkage is verified
                     dummy = np.zeros(1600, dtype=np.float32)
@@ -266,7 +274,8 @@ def get_whisper_model(model_size: str = "base", compute_type: str = "int8"):
                     device="cpu",
                     compute_type="int8",
                     cpu_threads=threads,
-                    download_root=download_dir
+                    download_root=download_dir,
+                    local_files_only=local_only
                 )
         return _active_whisper_models[key]
 
