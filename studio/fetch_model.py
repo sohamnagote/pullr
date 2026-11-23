@@ -23,8 +23,12 @@ _SHERPA = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
 #              the archive's SHA-256 fingerprint, or "" when it is not checked)
 # The folder name must also be the one folder inside the downloaded .tar.bz2.
 MODELS = {
+    "auto": ("Auto-detect", "whisper", "", 0, "Faster-Whisper Auto Detection", ""),
     "en": ("English", config.ASR_MODEL_NAME, _SHERPA + config.ASR_MODEL_NAME + ".tar.bz2", 480,
-           "Parakeet TDT 0.6b v2 by NVIDIA (CC-BY-4.0)", ""),
+           "Parakeet TDT 0.6b v2 by NVIDIA (CC-BY-4.0) & Faster-Whisper", ""),
+    "hi": ("Hindi (हिंदी)", "whisper", "", 0, "Faster-Whisper Hindi (Devanagari)", ""),
+    "hinglish": ("Hinglish", "whisper", "", 0, "Faster-Whisper Code-Switching", ""),
+    "mr": ("Marathi (मराठी)", "whisper", "", 0, "Faster-Whisper Marathi", ""),
     "ar": ("Arabic", config.ASR_MODEL_AR, config.ASR_MODEL_AR_URL, 107,
            "FastConformer Arabic by NVIDIA (CC-BY-4.0)", config.ASR_MODEL_AR_SHA256),
 }
@@ -53,6 +57,10 @@ def folder(lang: str = DEFAULT):
 
 def ready(lang: str = DEFAULT) -> bool:
     """Is the whole model there: the word list and all three parts?"""
+    if lang in ("auto", "hi", "hinglish", "mr"):
+        return True
+    if lang not in MODELS:
+        return False
     d = folder(lang)
     if not (d / "tokens.txt").is_file():
         return False

@@ -1040,11 +1040,27 @@ def clip_write(jid: str, cid: str):
         raise HTTPException(503, str(e))
 
 
+@app.post("/api/jobs/{jid}/cancel")
+def cancel_job(jid: str):
+    job = _job_or_404(jid)
+    if job["status"] in ("queued", "running"):
+        jobs.cancel(jid)
+        return {"ok": True, "status": "cancelled"}
+    if job["status"] == "live" or jid in live.SESSIONS:
+        live.stop_session(jid)
+        return {"ok": True, "status": "stopped"}
+    return {"ok": True, "status": job["status"]}
+
+
 @app.delete("/api/jobs/{jid}")
 def delete_job(jid: str):
     job = _job_or_404(jid)
     if job["status"] in ("queued", "running", "live") or jid in live.SESSIONS:
-        raise HTTPException(409, "This is still being worked on. Stop it or wait for it to finish first.")
+        # If user explicitly deletes an active job, cancel it first safely
+        if job["status"] in ("queued", "running"):
+            jobs.cancel(jid)
+        elif job["status"] == "live" or jid in live.SESSIONS:
+            live.stop_session(jid)
     jobs.delete(jid)
     return {"ok": True}
 
@@ -1713,6 +1729,101 @@ def admin_delete_user(request: Request, uid: str, body: dict = Body(...)):
     return {"ok": True}
 
 
+# ---------------------------------------------------------------- Extended Transcription & Subtitles API
+@app.get("/api/templates")
+def list_caption_templates():
+    from . import templates
+    return {
+        "templates": templates.get_templates(),
+        "favorites": templates.get_favorites()
+    }
+
+
+@app.post("/api/templates")
+def save_caption_template(body: dict = Body(...)):
+    from . import templates
+    saved = templates.save_custom_template(body)
+    return {"ok": True, "template": saved}
+
+
+@app.delete("/api/templates/{tid}")
+def delete_caption_template(tid: str):
+    from . import templates
+    ok = templates.delete_custom_template(tid)
+    return {"ok": ok}
+
+
+@app.post("/api/templates/{tid}/favorite")
+def toggle_favorite_template(tid: str, body: dict = Body(...)):
+    from . import templates
+    favs = templates.save_favorite(tid, bool(body.get("favorite", True)))
+    return {"ok": True, "favorites": favs}
+
+
+@app.get("/api/transcription/settings")
+def get_transcription_config():
+    from . import engine_transcribe
+    return engine_transcribe.get_transcription_settings()
+
+
+@app.put("/api/transcription/settings")
+def update_transcription_config(body: dict = Body(...)):
+    from . import engine_transcribe
+    saved = engine_transcribe.save_transcription_settings(body)
+    return {"ok": True, "settings": saved}
+
+
+@app.get("/api/jobs/{jid}/clips/{cid}/subtitles/{fmt}")
+def export_clip_subtitles(jid: str, cid: str, fmt: str):
+    from . import templates
+    job = _job_or_404(jid)
+    clip = next((c for c in job.get("clips", []) if c["id"] == cid), None)
+    if not clip:
+        raise HTTPException(404, "Clip not found")
+    
+    # Retrieve words
+    words_file = Path(job["dir"]) / "words.json"
+    words = []
+    if words_file.is_file():
+        try:
+            all_w = json.loads(words_file.read_text(encoding="utf-8"))
+            words = [w for w in all_w if clip["start"] - 0.2 <= w["s"] <= clip["end"] + 0.2]
+        except Exception:
+            pass
+    if clip.get("custom_words"):
+        words = clip["custom_words"]
+
+    fmt = fmt.lower()
+    if fmt == "srt":
+        content = templates.export_srt(words)
+        return Response(content, media_type="text/plain; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{cid}.srt"'})
+    elif fmt == "vtt":
+        content = templates.export_vtt(words)
+        return Response(content, media_type="text/vtt; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{cid}.vtt"'})
+    elif fmt == "ass":
+        ass_path = Path(job["dir"]) / "clips" / f"{cid}.ass"
+        if ass_path.is_file():
+            return FileResponse(ass_path, media_type="text/plain; charset=utf-8", filename=f"{cid}.ass")
+        raise HTTPException(404, "ASS file not found")
+    else:
+        raise HTTPException(400, "Supported formats: srt, vtt, ass")
+
+
+@app.put("/api/jobs/{jid}/clips/{cid}/transcript")
+def update_clip_transcript(jid: str, cid: str, body: dict = Body(...)):
+    job = _job_or_404(jid)
+    clip = next((c for c in job.get("clips", []) if c["id"] == cid), None)
+    if not clip:
+        raise HTTPException(404, "Clip not found")
+    custom_words = body.get("words", [])
+    if not isinstance(custom_words, list):
+        raise HTTPException(400, "Words must be a list")
+    clip["custom_words"] = custom_words
+    jobs.save(job)
+    ctx.bump()
+    return {"ok": True, "clip": clip}
+
+
 def main():
     print(f"\n  PeakCut is running:  {config.PUBLIC_URL}\n")
     if not config.ACCOUNTS and (config.HTTPS or config.HOST not in ("127.0.0.1", "localhost", "::1")):
@@ -1730,3 +1841,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

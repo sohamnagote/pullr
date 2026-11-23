@@ -316,14 +316,42 @@ def _decode_remote(pieces: list, lang: str = fetch_model.DEFAULT) -> list:
     return [(p["tokens"], p["timestamps"]) for p in got]
 
 
-def transcribe(audio: np.ndarray, on_progress=None, lang: str = fetch_model.DEFAULT) -> list:
+def transcribe(audio: np.ndarray, on_progress=None, lang: str = fetch_model.DEFAULT, cancel_check=None) -> list:
     """Returns [{'w': word, 's': start_sec, 'e': end_sec}, ...] for the whole audio, heard as `lang`.
-    Speech is cut at quiet moments into 12-24 s pieces; silent pieces are skipped."""
+    Uses Faster-Whisper with Silero VAD, word timestamps and custom vocabulary when available or configured,
+    with seamless fallback to local Sherpa-ONNX Parakeet/FastConformer models."""
     global _remote_down_until
+
+    # Check transcription settings
+    from . import engine_transcribe
+    cfg = engine_transcribe.get_transcription_settings()
+    engine = cfg.get("engine", "whisper").lower()
+
+    # If language is Hindi, Hinglish, Marathi, Auto or engine is configured as whisper:
+    if engine == "whisper" or lang in ("hi", "hinglish", "mr", "auto") or not fetch_model.known(lang):
+        try:
+            return engine_transcribe.transcribe_whisper(
+                audio,
+                lang=lang,
+                on_progress=on_progress,
+                cancel_check=cancel_check,
+                settings=cfg
+            )
+        except Exception as e:
+            if "cancelled" in str(e).lower():
+                raise
+            # If whisper fails on an english/arabic video, fall back cleanly to sherpa
+            if fetch_model.known(lang):
+                pass
+            else:
+                raise
+
     lang = lang if fetch_model.known(lang) else fetch_model.DEFAULT
     words = []
     todo = []
     for a, b in _chunks(audio):
+        if cancel_check and cancel_check():
+            raise RuntimeError("Transcription cancelled by user.")
         seg = audio[a:b].astype(np.float32) / 32768.0
         if len(seg) < 4800 or float(np.sqrt((seg ** 2).mean())) < 0.003:
             continue  # silence: skip, saves time and avoids made-up words

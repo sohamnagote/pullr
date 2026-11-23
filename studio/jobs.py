@@ -107,6 +107,7 @@ _jobs: dict = {}
 _by_user: dict = {}                       # user -> {job id: job}: listing one person's videos never scans everyone's
 _lock = threading.RLock()
 on_clip_ready: list = []   # callbacks (job, clip), run once when a clip first finishes
+_cancelled_jobs: set = set()   # jids that have been requested to cancel
 
 DEFAULTS = {"max_clips": 6, "min_len": 15, "max_len": 60, "style": "bounce", "layout": "blur", "quality": 720,
             "range_start": None, "range_end": None, "captions": True, "hook_text": "", "description_text": "",
@@ -360,8 +361,34 @@ def _live_worker():
             traceback.print_exc()
 
 
+def cancel(jid: str) -> bool:
+    """Cancel an active or queued job cleanly, releasing resources."""
+    with _lock:
+        _cancelled_jobs.add(jid)
+        job = _jobs.get(jid)
+        if not job:
+            return False
+        if job["status"] in ("queued", "running"):
+            job["status"] = "cancelled"
+            job["stage"] = "Cancelled"
+            job["error"] = "Job was cancelled by user."
+            for c in job.get("clips", []):
+                if c.get("status") in ("queued", "rendering"):
+                    c["status"] = "cancelled"
+                    c["error"] = "Cancelled"
+            save(job)
+            ctx.bump(job["user"])
+            return True
+    return False
+
+
+def is_cancelled(jid: str) -> bool:
+    return jid in _cancelled_jobs
+
+
 def delete(jid):
     with _lock:
+        _cancelled_jobs.discard(jid)
         job = _jobs.pop(jid, None)
         if job:
             _by_user.get(job["user"], {}).pop(jid, None)
@@ -484,7 +511,18 @@ def render_one(job, clip, words):
 
 
 def _caption_words(job, clip, words, off):
+    # Check if custom edited transcript is present for this clip
+    if clip.get("custom_words"):
+        return [dict(w, s=w["s"] - off, e=w["e"] - off) for w in clip["custom_words"]]
+
+    lang = (job.get("lang") or "").lower()
     span = [round(clip["start"], 2), round(clip["end"], 2), "en2"]      # "en2": captions made always-English
+
+    # If language is Hindi, Hinglish, or Marathi, preserve native scripts and English code-switching
+    if lang in ("hi", "hinglish", "mr") or clip.get("style", "").startswith(("hindi", "hinglish", "marathi")):
+        raw = [w for w in words if clip["start"] - 0.5 <= w["s"] <= clip["end"] + 0.5]
+        return [dict(w, s=w["s"] - off, e=w["e"] - off) for w in raw]
+
     if clip.get("fixed_for") == span and clip.get("fixed_words") and not any(
             roman.needs_roman(w.get("w", "")) for w in clip["fixed_words"]):
         raw = clip["fixed_words"]          # already tidied for this exact span: no second AI call
@@ -644,6 +682,9 @@ def _run_job(job):
         job["game"] = game
     t0 = time.time()
     notes = []
+    if is_cancelled(job["id"]):
+        _set(job, status="cancelled", stage="Cancelled", error="Job was cancelled by user.")
+        return
     face = False       # where the webcam is in the source, found once; False means not looked for yet
     usage.set_context(job["creator"], job["title"] or src.get("name"))
     resuming = bool(job.pop("resume", False)) and (d / "words.json").is_file()
@@ -812,6 +853,9 @@ def _run_job(job):
     # so it is done here rather than for each clip, and only when asked for.
     statics = quality.static_ranges(job.get("source_path") or "") if config.SKIP_STATIC else []
     for bi, (a, b) in enumerate(blocks):
+        if is_cancelled(job["id"]):
+            _set(job, status="cancelled", stage="Cancelled", error="Job was cancelled by user.")
+            return
         if bi < done_blocks:
             continue                      # transcribed and checked by the AI before the restart
         shift = a / 16000

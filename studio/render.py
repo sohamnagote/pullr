@@ -5,23 +5,23 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import config, roman
+from . import config, roman, templates
 from .media import NO_WINDOW, run
 
 W, H = config.OUT_W, config.OUT_H
 
-# ASS colours are &HBBGGRR. `size` is the ASS font size (line height); _Font turns it into real pixels.
-STYLES = {
-    "bounce": {"label": "Bounce", "font": "Poppins ExtraBold", "size": 132, "base": "FFFFFF", "active": "00F0FF",
-               "strong": "FFFFFF", "outline": 7, "pop": 112, "upper": True, "per": 3},
-    "hype": {"label": "Hype", "font": "Anton", "size": 152, "base": "FFFFFF", "active": "3C3CFF",
-             "strong": "00D7FF", "outline": 7, "pop": 114, "upper": True, "per": 2},
-    "clean": {"label": "Clean", "font": "Poppins ExtraBold", "size": 100, "base": "FFFFFF", "active": "6BD7FF",
-              "strong": "FFFFFF", "outline": 5, "pop": 106, "upper": False, "per": 4},
-}
+# Dynamic template catalog
+STYLES = templates.get_templates()
+
 HOOK = {"font": "Poppins ExtraBold", "size": 96, "ink": "14100E", "box": "FFFFFF", "pad_x": 36, "pad_y": 22, "radius": 26,
         "max_w": 900}
-FONT_FILES = {"Poppins ExtraBold": "Poppins-ExtraBold.ttf", "Anton": "Anton-Regular.ttf", "Archivo Black": "ArchivoBlack-Regular.ttf"}
+FONT_FILES = {
+    "Poppins ExtraBold": "Poppins-ExtraBold.ttf",
+    "Anton": "Anton-Regular.ttf",
+    "Archivo Black": "ArchivoBlack-Regular.ttf",
+    "Nirmala UI": "Nirmala.ttc",
+    "Arial": "arial.ttf"
+}
 CAP_MAX_W = 960   # captions never run wider than this, whatever is said
 
 
@@ -32,16 +32,31 @@ class _Font:
 
     def __init__(self, name):
         import struct
-        path = Path(__file__).resolve().parent / "fonts" / FONT_FILES.get(name, FONT_FILES["Poppins ExtraBold"])
-        d = path.read_bytes()
+        font_fname = FONT_FILES.get(name, FONT_FILES["Poppins ExtraBold"])
+        path = Path(__file__).resolve().parent / "fonts" / font_fname
+        if not path.is_file():
+            win_font = Path("C:/Windows/Fonts") / font_fname
+            if win_font.is_file():
+                path = win_font
+        try:
+            d = path.read_bytes()
+        except Exception:
+            path = Path(__file__).resolve().parent / "fonts" / FONT_FILES["Poppins ExtraBold"]
+            d = path.read_bytes()
         tables = {}
-        for i in range(struct.unpack(">H", d[4:6])[0]):
-            tag, _, off, _ = struct.unpack(">4sIII", d[12 + 16 * i: 28 + 16 * i])
-            tables[tag] = off
-        self.upm = struct.unpack(">H", d[tables[b"head"] + 18: tables[b"head"] + 20])[0]
-        o = tables[b"OS/2"]
-        self.asc, self.desc = struct.unpack(">HH", d[o + 74: o + 78])      # what the renderer sizes the font by
-        self.cap = struct.unpack(">h", d[o + 88: o + 90])[0] or int(self.upm * 0.7)
+        try:
+            for i in range(struct.unpack(">H", d[4:6])[0]):
+                tag, _, off, _ = struct.unpack(">4sIII", d[12 + 16 * i: 28 + 16 * i])
+                tables[tag] = off
+            self.upm = struct.unpack(">H", d[tables[b"head"] + 18: tables[b"head"] + 20])[0]
+            o = tables[b"OS/2"]
+            self.asc, self.desc = struct.unpack(">HH", d[o + 74: o + 78])
+            self.cap = struct.unpack(">h", d[o + 88: o + 90])[0] or int(self.upm * 0.7)
+        except Exception:
+            # Fallback for TTC or variable font headers
+            self.upm = 1000
+            self.asc, self.desc = 800, 200
+            self.cap = 700
         self.path = str(path)
         self._pil = {}
 
