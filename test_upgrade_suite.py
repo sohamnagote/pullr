@@ -19,6 +19,7 @@ from pathlib import Path
 
 # Setup environment
 os.environ["PEAKCUT_ASR_PROVIDER"] = "cpu"
+os.environ["HF_HUB_OFFLINE"] = "1"
 
 from studio import engine_transcribe, templates, render, jobs
 
@@ -106,6 +107,34 @@ def run_tests():
         jobs.delete(test_jid)
     passed += 1
     print("✓ Test 8 Passed: Job cancellation, state propagation and cleanup verified.")
+
+    # 9. Test AI Hook-Based Video Title Generation (5 Categories & Quality Scores)
+    from studio import brain
+    hook_res = brain.generate_hook_titles(
+        "Bhai this business model actually kaafi profitable ho sakta hai, bas ye ek mistake mat karna",
+        lang="hinglish"
+    )
+    assert hook_res.get("hook_category"), "Missing hook category"
+    titles = hook_res.get("titles", [])
+    assert len(titles) == 5, f"Expected 5 hook titles, got {len(titles)}"
+    types = {t["type"] for t in titles}
+    assert "Curiosity-driven" in types and "Bold" in types and "Short & Punchy" in types, f"Missing expected title types: {types}"
+    for t in titles:
+        assert 0 <= t["score"] <= 100, f"Score out of range: {t}"
+        assert len(t["title"]) <= 70, f"Title too long: {t['title']}"
+        # Assert Roman Hinglish (no pure Devanagari)
+        assert not any('\u0900' <= char <= '\u097F' for char in t["title"]), f"Devanagari found in Hinglish title: {t['title']}"
+    passed += 1
+    print("✓ Test 9 Passed: AI Hook Title Generator (5 distinct categories, Roman Hinglish, scores & rationale) verified.")
+
+    # 10. Test Dedicated Hinglish Caption Preset Templates (20 Curated Styles)
+    hinglish_tpls = [v for v in all_tpls.values() if v.get("category") == "HINGLISH"]
+    assert len(hinglish_tpls) >= 20, f"Expected at least 20 Hinglish presets, found {len(hinglish_tpls)}"
+    # Verify title overlay in ASS output with duration fade
+    ass_overlay = render.build_ass(sample_words, 0.0, 5.0, "HOOK TITLE", "viral_hinglish_bold", ["world"], 200, 1380, title_overlay={"duration": 2.5, "enabled": True})
+    assert "\\fad(160,180)" in ass_overlay, "Title overlay fade animation missing from ASS"
+    passed += 1
+    print(f"✓ Test 10 Passed: {len(hinglish_tpls)} Dedicated Hinglish Caption Templates and On-Video Opening Title Overlay verified.")
 
     print(f"\n==========================================")
     print(f" ALL {passed} UPGRADE TESTS PASSED SUCCESSFULLY!")

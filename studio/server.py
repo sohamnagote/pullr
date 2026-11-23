@@ -1824,6 +1824,77 @@ def update_clip_transcript(jid: str, cid: str, body: dict = Body(...)):
     return {"ok": True, "clip": clip}
 
 
+@app.post("/api/jobs/{jid}/clips/{cid}/titles")
+def generate_clip_titles(jid: str, cid: str, body: dict = Body(default={})):
+    """Generates 5 AI-curated viral hook titles grounded in the clip opening speech."""
+    job = _job_or_404(jid)
+    clip = next((c for c in job.get("clips", []) if c["id"] == cid), None)
+    if not clip:
+        raise HTTPException(404, "Clip not found")
+
+    words = []
+    if (Path(job["dir"]) / "words.json").is_file():
+        try:
+            all_w = json.loads((Path(job["dir"]) / "words.json").read_text(encoding="utf-8"))
+            words = [w for w in all_w if clip["start"] - 0.2 <= w["s"] <= clip["end"] + 0.2]
+        except Exception:
+            pass
+    if clip.get("custom_words"):
+        words = clip["custom_words"]
+
+    clip_text = " ".join(w.get("w", "") for w in words)
+    # First 3-10 seconds of speech
+    opening_words = [w.get("w", "") for w in words if w.get("s", 0) <= clip["start"] + 8.0]
+    opening_text = " ".join(opening_words) if opening_words else clip_text[:120]
+
+    lang = body.get("lang") or job.get("language") or "hinglish"
+    res = brain.generate_hook_titles(
+        clip_text=clip_text,
+        first_seconds_text=opening_text,
+        lang=lang,
+        context_title=job.get("title", "")
+    )
+    return res
+
+
+@app.put("/api/jobs/{jid}/clips/{cid}/title-overlay")
+def update_clip_title_overlay(jid: str, cid: str, body: dict = Body(...)):
+    """Updates the opening title overlay parameters (duration 1-3s, font, styling, enabled)."""
+    job = _job_or_404(jid)
+    clip = next((c for c in job.get("clips", []) if c["id"] == cid), None)
+    if not clip:
+        raise HTTPException(404, "Clip not found")
+        
+    overlay = clip.get("title_overlay") or {}
+    for k in ("enabled", "duration", "font", "size", "ink", "box", "max_w"):
+        if k in body:
+            overlay[k] = body[k]
+    clip["title_overlay"] = overlay
+    jobs.save(job)
+    ctx.bump()
+    return {"ok": True, "title_overlay": overlay}
+
+
+@app.post("/api/transcription/benchmark")
+def run_transcription_benchmark(body: dict = Body(...)):
+    """Runs accuracy benchmark comparing models against reference ground truth (WER, CER, Speed)."""
+    from . import engine_transcribe
+    audio_path = body.get("audio_path")
+    ref_transcript = body.get("reference_transcript", "")
+    lang = body.get("lang", "en")
+    
+    if not audio_path or not Path(audio_path).is_file():
+        # Fallback to test tone or error
+        raise HTTPException(400, "Valid audio_path required on server")
+        
+    try:
+        results = engine_transcribe.run_benchmark(Path(audio_path), ref_transcript, lang=lang)
+        return {"ok": True, "results": results}
+    except Exception as e:
+        raise HTTPException(500, f"Benchmark error: {e}")
+
+
+
 def main():
     print(f"\n  PeakCut is running:  {config.PUBLIC_URL}\n")
     if not config.ACCOUNTS and (config.HTTPS or config.HOST not in ("127.0.0.1", "localhost", "::1")):

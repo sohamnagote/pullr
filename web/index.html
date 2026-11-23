@@ -56,6 +56,16 @@ dialog[open] { animation: dlgEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1) both; }
 .tpl-card .preview-txt { font-size: 16px; margin-bottom: 4px; font-weight: bold; }
 .tpl-card .tpl-name { font-size: 11px; color: var(--frame-dim); }
 
+/* AI Hook Title Options & Scores */
+.ai-titles-box { margin-top: 12px; padding: 12px; border: 1px solid var(--brand-line); border-radius: var(--r); background: var(--brand-soft); display: flex; flex-direction: column; gap: 8px; }
+.ai-title-card { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: var(--r-sm); background: #fff; border: 1px solid var(--line); cursor: pointer; transition: all 0.15s ease; }
+.ai-title-card:hover { border-color: var(--brand); box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+.ai-title-type { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--brand-deep); }
+.ai-title-text { font-size: 13px; font-weight: 600; color: var(--text); margin-top: 2px; }
+.ai-title-rationale { font-size: 11px; color: var(--dim); margin-top: 2px; }
+.ai-title-score { display: flex; flex-direction: column; align-items: flex-end; flex: none; font-size: 11px; font-weight: 700; color: var(--good); }
+.ai-title-score span { font-size: 9px; color: var(--dim); font-weight: 400; }
+
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
@@ -2363,7 +2373,15 @@ function drawClipDlg(full) {
         <div class="job-head" style="margin:0"><div><span class="badge ${scoreCls(c.score)}" style="position:static">${c.judges ? "Words " + c.judges.words + (c.judges.reaction ? " · Reaction " + c.judges.reaction : "") : c.score ? "Score " + c.score : "Clipped by hand"}</span>
           <p class="sub" style="margin-top:8px">${esc(c.reason || "")}</p></div><button class="btn icon ghost" data-act="closedlg" aria-label="Close">${ic("x")}</button></div>
         <h3>On the video</h3>
-        <label class="f">Big text<input data-f="hook" value="${esc(c.hook)}"></label>
+        <label class="f">Big text (Hook)<input data-f="hook" value="${esc(c.hook)}"></label>
+        <div class="two" style="margin-top:4px">
+          <label class="f">Hook Duration (sec)<input data-f="overlay_dur" type="number" step="0.5" min="1" max="10" value="${c.title_overlay?.duration || 2.5}"></label>
+          <label class="sw" style="margin-top:22px"><input type="checkbox" data-f="overlay_en" ${c.title_overlay?.enabled !== false ? "checked" : ""}>Show Hook Banner</label>
+        </div>
+        <div style="margin-top:6px;margin-bottom:8px">
+          <button class="btn sm" type="button" data-act="genhooktitles" style="width:100%">${ic("sparkles") || "✨"} Generate 5 Spoken Hook Titles (AI)</button>
+          <div id="aiHookTitlesBox" class="ai-titles-box" style="display:none"></div>
+        </div>
         <label class="sw"><input type="checkbox" data-f="captions" data-caption-toggle ${c.captions === false ? "" : "checked"}>Generate captions</label>
         <div class="two"><label class="f">Caption style<select data-f="style" data-caption-style ${c.captions === false ? "disabled" : ""}>${opts(S.status.styles, c.style)}</select></label>
           <label class="f">Layout<select data-f="layout">${opts(S.status.layouts, c.layout)}</select></label></div>
@@ -2797,7 +2815,62 @@ document.addEventListener("click", async e => {
       const body = {}; $$("#clipdlg [data-f]").forEach(i => {
         body[i.dataset.f] = i.type === "checkbox" ? i.checked : i.type === "number" ? Number(i.value) : i.value;
       });
+      // Save opening title overlay settings if configured
+      const durVal = Number($("#clipdlg [data-f='overlay_dur']")?.value || 2.5);
+      const enVal = $("#clipdlg [data-f='overlay_en']")?.checked !== false;
+      body.title_overlay = {enabled: enVal, duration: durVal};
+      try {
+        await send(`/api/jobs/${D.jid}/clips/${D.cid}/title-overlay`, body.title_overlay, "PUT");
+      } catch {}
       await send(`/api/jobs/${D.jid}/clips/${D.cid}/render`, body); toast("Re-making the clip…", "ok"); return tick();
+    }
+    if (a === "genhooktitles") {
+      b.disabled = true; const was = b.innerHTML; b.innerHTML = "Generating 5 Spoken Hook Titles…";
+      const box = $("#aiHookTitlesBox");
+      try {
+        const j = jobOf(D.jid);
+        const res = await send(`/api/jobs/${D.jid}/clips/${D.cid}/titles`, {lang: j?.language || "hinglish"});
+        if (res && res.titles && res.titles.length) {
+          box.style.display = "flex";
+          box.innerHTML = `
+            <div class="row" style="justify-content:space-between;align-items:center">
+              <span style="font-size:11px;font-weight:700;color:var(--brand-deep)">CATEGORY: ${esc(res.hook_category || "HOOK")}</span>
+              <span style="font-size:10px;color:var(--dim)">Click title to apply</span>
+            </div>
+            ${res.titles.map((t, ti) => `
+              <div class="ai-title-card" data-act="applyhooktitle" data-title="${esc(t.title)}" data-type="${esc(t.type)}">
+                <div style="flex:1">
+                  <div class="ai-title-type">${esc(t.type)}</div>
+                  <div class="ai-title-text">${esc(t.title)}</div>
+                  <div class="ai-title-rationale">${esc(t.rationale || "")}</div>
+                </div>
+                <div class="ai-title-score">
+                  ${t.score}<span>Score</span>
+                </div>
+              </div>
+            `).join("")}
+          `;
+          toast(`5 ${res.hook_category} hook titles generated!`, "ok");
+        } else {
+          toast("Could not generate hook titles.", "bad");
+        }
+      } catch (err) {
+        toast("Title generation error: " + err.message, "bad");
+      } finally {
+        b.disabled = false; b.innerHTML = was;
+      }
+      return;
+    }
+    if (a === "applyhooktitle") {
+      const chosen = d.title;
+      if (chosen) {
+        const tInp = $(`#clipdlg [data-f="title"]`);
+        if (tInp) tInp.value = chosen;
+        const hInp = $(`#clipdlg [data-f="hook"]`);
+        if (hInp && !hInp.value.trim()) hInp.value = chosen.slice(0, 30).toUpperCase();
+        toast(`Applied "${d.type}" title!`, "ok");
+      }
+      return;
     }
     if (a === "writetext") {
       b.disabled = true; const was = b.textContent; b.textContent = "Writing…";
