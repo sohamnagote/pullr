@@ -111,10 +111,12 @@ _cancelled_jobs: set = set()   # jids that have been requested to cancel
 
 DEFAULTS = {"max_clips": 6, "min_len": 15, "max_len": 60, "style": "bounce", "layout": "blur", "quality": 720,
             "range_start": None, "range_end": None, "captions": True, "hook_text": "", "description_text": "",
-            "lang": "en"}   # lang: the language spoken
+            "lang": "en", "output_lang": "original", "script": "auto"}   # lang: spoken language, output_lang: target language, script: roman/devanagari/auto
 
 
 LIMITS = {"max_clips": (1, 20), "min_len": (5, 120), "max_len": (10, 180), "quality": (360, 1080)}
+ALLOWED_SCRIPTS = {"auto", "roman", "devanagari"}
+ALLOWED_OUTPUT_LANGS = {"original", "en", "hi", "hinglish"}
 
 
 def clean_options(options) -> dict:
@@ -140,6 +142,10 @@ def clean_options(options) -> dict:
             v = v if v in render.LAYOUTS else DEFAULTS["layout"]
         elif k == "lang":
             v = v if fetch_model.known(v) else DEFAULTS["lang"]
+        elif k == "script":
+            v = str(v).lower() if str(v).lower() in ALLOWED_SCRIPTS else DEFAULTS["script"]
+        elif k == "output_lang":
+            v = str(v).lower() if str(v).lower() in ALLOWED_OUTPUT_LANGS else DEFAULTS["output_lang"]
         else:                                    # range_start, range_end: seconds into the video
             v = float(v)
             if not math.isfinite(v) or v < 0:
@@ -458,7 +464,7 @@ def request_render(jid, cid, changes: dict):
         raise ValueError("Those times aren't valid.")
     if not 3 <= new["end"] - new["start"] <= 180:
         raise ValueError("A clip can be 3 to 180 seconds long.")
-    for k in ("hook", "title", "description", "style", "layout"):
+    for k in ("hook", "title", "description", "style", "layout", "lang", "script"):
         if k in changes:
             new[k] = str(changes[k])[:{"hook": 60, "title": 100, "description": 2000}.get(k, 20)]
     if "hashtags" in changes:
@@ -467,7 +473,7 @@ def request_render(jid, cid, changes: dict):
         new["style"] = DEFAULTS["style"]
     if new.get("layout") not in render.LAYOUTS:
         new["layout"] = DEFAULTS["layout"]
-    clip.update(new, status="queued")
+    clip.update(new, status="queued", error=None)
     save(job)
     _q.put(("clip", jid, cid))
 
@@ -559,28 +565,35 @@ def _caption_words(job, clip, words, off):
     if clip.get("custom_words"):
         return [dict(w, s=w["s"] - off, e=w["e"] - off) for w in clip["custom_words"]]
 
-    lang = (job.get("lang") or "").lower()
-    span = [round(clip["start"], 2), round(clip["end"], 2), "en2"]      # "en2": captions made always-English
+    opts = job.get("options") or {}
+    lang = (opts.get("lang") or job.get("lang") or "en").lower()
+    script = (opts.get("script") or job.get("script") or "auto").lower()
+    output_lang = (opts.get("output_lang") or job.get("output_lang") or "original").lower()
 
-    # If language is Hindi, Hinglish, or Marathi, preserve native scripts and English code-switching
-    if lang in ("hi", "hinglish", "mr") or clip.get("style", "").startswith(("hindi", "hinglish", "marathi")):
-        raw = [w for w in words if clip["start"] - 0.5 <= w["s"] <= clip["end"] + 0.5]
-        return [dict(w, s=w["s"] - off, e=w["e"] - off) for w in raw]
-
-    if clip.get("fixed_for") == span and clip.get("fixed_words") and not any(
-            roman.needs_roman(w.get("w", "")) for w in clip["fixed_words"]):
-        raw = clip["fixed_words"]          # already tidied for this exact span: no second AI call
+    # Determine desired writing script:
+    # 1. English mode: Latin alphabet ONLY. Under no circumstances may Devanagari appear.
+    # 2. Hinglish mode: Roman script ONLY by default (natural conversational Roman Hinglish).
+    # 3. Hindi / Marathi mode: Devanagari by default, or Roman if explicitly selected.
+    if script == "auto":
+        target_script = "roman" if lang in ("en", "hinglish") else "devanagari"
     else:
-        raw = [w for w in words if clip["start"] - 1 <= w["s"] <= clip["end"] + 1]
-        try:
-            usage.set_context(job.get("creator"), job.get("title") or "")
-            raw = brain.english_captions(raw, job.get("lang") or "", job.get("title") or "",
-                                         youtube_english=lambda: _english_part(job, clip))
-            clip.update(fixed_words=raw, fixed_for=span)
-        except Exception:  # noqa: BLE001 - captions still render with the words as heard
-            pass
-    # the last word on it: whatever was said, nothing is drawn in Hindi or Urdu script
-    return [dict(w, s=w["s"] - off, e=w["e"] - off) for w in roman.words(raw)]
+        target_script = script
+
+    raw = [w for w in words if clip["start"] - 0.5 <= w["s"] <= clip["end"] + 0.5]
+
+    # ENGLISH MODE: Latin script only, no Devanagari
+    if lang == "en" or target_script == "roman":
+        # Convert any non-Latin / Devanagari text into clean Roman script
+        cleaned = []
+        for w in raw:
+            wt = w.get("w", "")
+            if roman.needs_roman(wt):
+                wt = roman.to_roman(wt)
+            cleaned.append(dict(w, w=wt))
+        return [dict(w, s=w["s"] - off, e=w["e"] - off) for w in cleaned]
+
+    # HINDI / MARATHI MODE in Devanagari script
+    return [dict(w, s=w["s"] - off, e=w["e"] - off) for w in raw]
 
 
 CLIP_MINUTES = float(config.env("PEAKCUT_CLIP_MINUTES", "15"))     # the longest one clip may take to make
@@ -879,9 +892,25 @@ def _run_job(job):
             yt = None
         if yt and not _covers(yt[0], lo / 16000, hi / 16000):
             yt = None
+        # Strict language matching: only borrow YouTube transcript if it matches user's chosen language mode
+        if yt:
+            yt_lang = (yt[1] or "").lower().split("-")[0]
+            if speech != "auto":
+                if speech == "en" and yt_lang != "en":
+                    # User explicitly selected English, but YouTube provided Hindi or another language:
+                    # Reject YouTube transcript so our local model writes an accurate English transcript.
+                    yt = None
+                elif speech in ("hi", "mr") and yt_lang != speech:
+                    yt = None
+                elif speech == "hinglish":
+                    # YouTube does not generate native Roman Hinglish; run local transcription
+                    yt = None
         job["transcript_from"] = "youtube" if yt else "own"
-    # The language spoken decides the captions: YouTube's word for it when its transcript is used, else the choice made.
-    job["lang"] = yt[1] if yt else speech
+    # User's language choice is sovereign. Never overwrite selected language with YouTube's detected language.
+    job["lang"] = yt[1].lower().split("-")[0] if (yt and speech == "auto") else speech
+    job["speech_lang"] = speech
+    job["script"] = o.get("script") or "auto"
+    job["output_lang"] = o.get("output_lang") or "original"
     # A clip found with YouTube's transcript gets its on-screen words from our own model, when there is one here
     # for the language YouTube says was spoken (English always; others once they are downloaded).
     yt_code = (yt[1].lower().split("-")[0] if yt else "")

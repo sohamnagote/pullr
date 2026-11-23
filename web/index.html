@@ -1459,14 +1459,31 @@ const LAYOUT_SHORT = {blur:"Blurred fill", zoom:"Zoomed in", crop:"Fill screen",
 const LANG_NATIVE = {ar:"العربية"};
 const speechLangs = () => S.status.speech || {en:{label:"English", state:"ready", size_mb:0}};
 const langName = k => { const m = speechLangs()[k]; return m ? m.label + (LANG_NATIVE[k] ? " · " + LANG_NATIVE[k] : "") : k; };
-function langSeg(val) {
+function langSeg(val, scriptVal) {
   const L = speechLangs(); if (!L[val]) val = "en";
-  return `<div class="ob"><div class="ot">Spoken language</div><input type="hidden" id="o_lang" value="${esc(val)}"><div class="seg" role="group" aria-label="Spoken language">${Object.entries(L).map(([k, m]) =>
-    `<button type="button" data-seg="o_lang" data-v="${esc(k)}" aria-pressed="${k === val}">${esc(langName(k))}<small>${k === "en" ? "Default" : m.state === "ready" ? "Ready" : m.state === "downloading" ? "Downloading" : `Adds ${esc(m.size_mb)} MB once`}</small></button>`).join("")}</div></div>`;
+  if (!scriptVal) scriptVal = val === "en" || val === "hinglish" ? "roman" : (val === "hi" || val === "mr" ? "devanagari" : "auto");
+  return `<div class="ob"><div class="ot">Spoken language & script</div><input type="hidden" id="o_lang" value="${esc(val)}">
+    <div class="seg" role="group" aria-label="Spoken language">${Object.entries(L).map(([k, m]) =>
+    `<button type="button" data-seg="o_lang" data-v="${esc(k)}" aria-pressed="${k === val}">${esc(langName(k))}<small>${k === "en" ? "English (Latin)" : k === "hinglish" ? "Roman Hinglish" : m.state === "ready" ? "Ready" : m.state === "downloading" ? "Downloading" : `Adds ${esc(m.size_mb)} MB once`}</small></button>`).join("")}</div>
+    <div class="script-opt-row" style="margin-top:8px;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim, #a0a0a0)">
+      <span>Writing script:</span>
+      <select id="o_script" style="background:var(--bg2,#1f1f23);color:inherit;border:1px solid var(--border,#333);border-radius:6px;padding:3px 8px;font-size:12px">
+        <option value="auto" ${scriptVal==="auto"?"selected":""}>Auto (Latin for English/Hinglish, Devanagari for Hindi)</option>
+        <option value="roman" ${scriptVal==="roman"?"selected":""}>Roman Script (Latin alphabet - English/Hinglish)</option>
+        <option value="devanagari" ${scriptVal==="devanagari"?"selected":""}>Devanagari Script (देवनागरी - Hindi/Marathi)</option>
+      </select>
+    </div>
+  </div>`;
 }
 function setLang(v) {   // when the creator is changed in the add bar, their language comes with them
   const i = $("#o_lang"); if (!i || !speechLangs()[v]) return;
   i.value = v; i.parentElement.querySelectorAll("[data-seg]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+  const sc = $("#o_script");
+  if (sc) {
+    if (v === "en" || v === "hinglish") sc.value = "roman";
+    else if (v === "hi" || v === "mr") sc.value = "devanagari";
+    else sc.value = "auto";
+  }
 }
 document.addEventListener("change", e => { if (e.target.id === "o_creator") setLang(S.creators.find(x => x.id === e.target.value)?.lang || "en"); });
 const CAP_LOOK = {bounce:{font:"'Archivo Black'", hl:"#FFFF00", up:true}, hype:{font:"Anton", hl:"#FF3C3C", up:true}, clean:{font:"Poppins", hl:"#6BD7FF", up:false, w:800}};
@@ -1506,8 +1523,19 @@ document.addEventListener("click", e => {
     p.querySelector("input[type=hidden]").dispatchEvent(new Event("change", {bubbles: true})); return; }
   if (!e.target.closest(".pick") || e.target.closest(".pick-new")) closePicks();
   const sg = e.target.closest("[data-seg]");
-  if (sg && !sg.disabled) { $("#" + sg.dataset.seg).value = sg.dataset.v;
-    sg.parentElement.querySelectorAll("[data-seg]").forEach(b => b.setAttribute("aria-pressed", String(b === sg))); return; }
+  if (sg && !sg.disabled) {
+    $("#" + sg.dataset.seg).value = sg.dataset.v;
+    if (sg.dataset.seg === "o_lang") {
+      const sc = $("#o_script");
+      if (sc) {
+        if (sg.dataset.v === "en" || sg.dataset.v === "hinglish") sc.value = "roman";
+        else if (sg.dataset.v === "hi" || sg.dataset.v === "mr") sc.value = "devanagari";
+        else sc.value = "auto";
+      }
+    }
+    sg.parentElement.querySelectorAll("[data-seg]").forEach(b => b.setAttribute("aria-pressed", String(b === sg)));
+    return;
+  }
   const st = e.target.closest("[data-step]");
   if (st) { const i = $("#" + st.dataset.step), s = Number(i.step) || 1, d = Number(st.dataset.d);
     const v = Math.min(Number(i.max), Math.max(Number(i.min), (Number(i.value) || 0) + d * s)); i.value = v; }
@@ -1525,7 +1553,7 @@ const targetCreator = () => creatorId() || $("#o_creator")?.value || "";
 function jobOptions() {
   const n = id => { const v = $(id).value; return v === "" ? null : Number(v); };
   const o = {max_clips:n("#o_max"), min_len:n("#o_min"), max_len:n("#o_maxlen"), captions:$("#o_captions").checked, style:$("#o_style").value, layout:$("#o_layout").value, quality:n("#o_quality"),
-    hook_text:$("#o_hook").value.trim(), description_text:$("#o_desc").value.trim(), lang:$("#o_lang")?.value || "en"};
+    hook_text:$("#o_hook").value.trim(), description_text:$("#o_desc").value.trim(), lang:$("#o_lang")?.value || "en", script:$("#o_script")?.value || "auto", output_lang:"original"};
   if (n("#o_from") !== null) o.range_start = n("#o_from") * 60;
   if (n("#o_to") !== null) o.range_end = n("#o_to") * 60;
   return o;

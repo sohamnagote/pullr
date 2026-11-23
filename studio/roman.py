@@ -14,18 +14,64 @@ _CONS = {"क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "n", "च": "c
          "ञ": "n", "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n", "त": "t", "थ": "th", "द": "d", "ध": "dh",
          "न": "n", "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m", "य": "y", "र": "r", "ल": "l", "व": "v",
          "श": "sh", "ष": "sh", "स": "s", "ह": "h", "ळ": "l",
-         "क़": "q", "ख़": "kh", "ग़": "gh", "ज़": "z", "फ़": "f", "ड़": "r", "ढ़": "rh", "य़": "y"}
+         "क़": "q", "ख़": "kh", "ग़": "gh", "ज़": "z", "फ़": "f", "ड़": "r", "ढ़": "rh", "य़": "y",
+         chr(0x0958): "q", chr(0x0959): "kh", chr(0x095A): "gh", chr(0x095B): "z",
+         chr(0x095C): "r", chr(0x095D): "rh", chr(0x095E): "f", chr(0x095F): "y"}
 _NUKTA = {"क": "q", "ख": "kh", "ग": "gh", "ज": "z", "फ": "f", "ड": "r", "ढ": "rh", "य": "y"}
 _VIRAMA, _NUKTA_SIGN = "्", "़"
 _NASAL = {"ं": "n", "ँ": "n"}
 _OTHER = {"ः": "h", "।": ".", "॥": ".", "ॐ": "om", **{chr(0x0966 + i): str(i) for i in range(10)}}
-# Common words whose everyday spelling the rules below would not guess.
-_WORDS = {"में": "mein", "मैं": "main", "हैं": "hain", "है": "hai", "नहीं": "nahi", "नही": "nahi", "हूँ": "hoon",
-          "हूं": "hoon", "क्या": "kya", "क्यों": "kyun", "क्यूँ": "kyun", "यह": "yeh", "वह": "woh", "और": "aur",
-          "भी": "bhi", "ही": "hi", "की": "ki", "जी": "ji", "तो": "to", "हाँ": "haan", "हां": "haan", "यहाँ": "yahan",
-          "यहां": "yahan", "वहाँ": "wahan", "वहां": "wahan", "कहाँ": "kahan", "कहां": "kahan", "थी": "thi",
-          "रही": "rahi", "कभी": "kabhi", "अभी": "abhi", "सभी": "sabhi", "भाई": "bhai", "मुझे": "mujhe",
-          "तुम": "tum", "हम": "hum", "आप": "aap", "बहुत": "bahut", "अच्छा": "accha", "ठीक": "theek", "लिए": "liye"}
+# Common words whose everyday spelling the rules below would not guess,
+# plus English loanwords frequently transliterated into Devanagari by speech models.
+_WORDS = {
+    # Hindi conversational words in natural Roman Hinglish spelling
+    "में": "mein", "मैं": "main", "हैं": "hain", "है": "hai", "नहीं": "nahi", "नही": "nahi", "हूँ": "hoon",
+    "हूं": "hoon", "क्या": "kya", "क्यों": "kyun", "क्यूँ": "kyun", "यह": "yeh", "वह": "woh", "और": "aur",
+    "भी": "bhi", "ही": "hi", "की": "ki", "जी": "ji", "तो": "to", "हाँ": "haan", "हां": "haan", "यहाँ": "yahan",
+    "यहां": "yahan", "वहाँ": "wahan", "वहां": "wahan", "कहाँ": "kahan", "कहां": "kahan", "थी": "thi",
+    "रही": "rahi", "रहा": "raha", "रहे": "rahe", "था": "tha", "थे": "the", "कभी": "kabhi", "अभी": "abhi",
+    "सभी": "sabhi", "भाई": "bhai", "मुझे": "mujhe", "तुम": "tum", "हम": "hum", "आप": "aap", "बहुत": "bahut",
+    "अच्छा": "accha", "अच्छी": "acchi", "अच्छे": "acche", "ठीक": "theek", "लिए": "liye", "काफी": "kaafi",
+    "हो": "ho", "सकता": "sakta", "सकती": "sakti", "सकते": "sakte", "हुआ": "hua", "हुई": "hui", "हुए": "hue",
+    "गया": "gaya", "गई": "gayi", "गए": "gaye", "बिल्कुल": "bilkul", "मत": "mat", "करना": "karna", "करो": "karo",
+    "कर": "kar", "सच": "sach", "गलती": "galti", "बात": "baat", "काम": "kaam", "लोग": "log", "यार": "yaar",
+    "दोस्त": "dost", "देखो": "dekho", "सुनो": "suno", "पता": "pata", "चला": "chala", "पहला": "pehla",
+    "पहली": "pehli", "बार": "baar", "ज्यादा": "zyada", "कम": "kam", "सही": "sahi", "गलत": "galat",
+    "बड़ा": "bada", "बड़ी": "badi", "छोटा": "chhota", "छोटी": "chhoti", "अपना": "apna", "अपनी": "apni",
+    "अपने": "apne", "वाले": "wale", "वाली": "wali", "वाला": "wala", "कुछ": "kuch", "सब": "sab", "कोई": "koi",
+
+    # English loanwords: restore clean standard English spelling
+    "प्रोटेक्ट": "protect", "प्रोटेक्टेड": "protected", "प्रोटेक्शन": "protection",
+    "बिजनेस": "business", "मॉडल": "model", "मॉडल्स": "models", "प्रॉफिटेबल": "profitable",
+    "एक्चुअली": "actually", "डेवलपमेंट": "development", "एक्टिविटीज": "activities",
+    "एक्टिविटी": "activity", "इंपॉर्टेंट": "important", "कंडक्ट": "conduct",
+    "टॉयज": "toys", "टॉय": "toy", "लर्निंग": "learning", "स्क्रीन": "screen",
+    "टाइम": "time", "वीडियो": "video", "कॉलेज": "college", "एजुकेशन": "education",
+    "फाउंडेशन": "foundation", "इंटेलिजेंस": "intelligence", "कॉन्फिडेंस": "confidence",
+    "क्लिप": "clip", "स्टूडियो": "studio", "मार्केटिंग": "marketing", "न्यूरॉन्स": "neurons",
+    "कनेक्शन": "connection", "कनेक्शंस": "connections", "सुपरपावर": "superpower",
+    "सुपरपावर्स": "superpowers", "लॉकडाउन": "lockdown", "इम्पैक्ट": "impact",
+    "माइलस्टोन्स": "milestones", "साइंस": "science", "साइंटिफिक": "scientific",
+    "सीक्रेट": "secret", "सिस्टम": "system", "रिजल्ट": "result", "रिजल्ट्स": "results",
+    "प्रॉब्लम": "problem", "प्रॉब्लम्स": "problems", "सॉल्यूशन": "solution",
+    "सॉल्यूशंस": "solutions", "स्टार्टअप": "startup", "कंपनी": "company",
+    "इंटरनेट": "internet", "कंप्यूटर": "computer", "मोबाइल": "mobile", "फोन": "phone",
+    "एप": "app", "ऐप": "app", "एप्लिकेशन": "application", "वेबसाइट": "website",
+    "ऑनलाइन": "online", "ऑफलाइन": "offline", "कस्टमर": "customer", "क्लाइंट": "client",
+    "मार्केट": "market", "मनी": "money", "कैश": "cash", "टीम": "team", "प्रोजेक्ट": "project",
+    "लीडर": "leader", "बॉस": "boss", "मीटिंग": "meeting", "कॉल": "call", "मैसेज": "message",
+    "ईमेल": "email", "चैनल": "channel", "सब्सक्राइब": "subscribe", "लाइक": "like",
+    "शेयर": "share", "कमेंट": "comment", "फॉलो": "follow", "कंटेंट": "content",
+    "क्रिएटर": "creator", "व्यूज": "views", "ऑडियंस": "audience", "पर्सेंट": "percent",
+    "मिलियन": "million", "बिलियन": "billion", "ट्रिलियन": "trillion", "सेकंड": "second",
+    "मिनट": "minute", "ऑवर": "hour", "ह्यूमन": "human", "फैमिली": "family", "पेरेंट्स": "parents",
+    "चाइल्ड": "child", "चिल्ड्रन": "children", "किड्स": "kids", "बेबी": "baby", "बेबीज": "babies",
+    "स्कूल": "school", "टीचर": "teacher", "स्टूडेंट": "student", "क्लास": "class",
+    "व्हाट": "what", "अबाउट": "about", "देयर": "there", "आर": "are", "सो": "so",
+    "मेनी": "many", "मीन": "mean", "कैन": "can", "यूज": "use", "देम": "them",
+    "एंड": "and", "यूजिंग": "using", "दैट": "that", "दिस": "this", "विद": "with",
+    "फॉर": "for", "फ्रॉम": "from", "बाय": "by", "इन": "in", "ऑन": "on", "एट": "at"
+}
 DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 OTHER_SCRIPT = re.compile(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")   # Urdu / Arabic letters
 

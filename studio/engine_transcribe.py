@@ -427,6 +427,30 @@ def transcribe_whisper(
         nxt = words[i + 1]["s"] if i + 1 < len(words) else w["e"] + 0.3
         w["e"] = round(max(w["s"] + 0.08, min(nxt, max(w["e"], w["s"] + 0.45))), 2)
 
+    # Architectural Language & Script Normalization
+    from . import roman
+    script_pref = str((settings or {}).get("script", "auto")).lower()
+    
+    # 1. HINGLISH MODE: Roman script by default (English spelling preserved, Hindi in Roman Hindi)
+    if lang in ("hinglish", "code-switch") or script_pref == "roman":
+        for w in words:
+            if roman.needs_roman(w.get("w", "")):
+                w["w"] = roman.to_roman(w["w"])
+
+    # 2. ENGLISH MODE: Latin characters strictly enforced. No Devanagari characters allowed.
+    elif lang in ("en", "english"):
+        for w in words:
+            if roman.needs_roman(w.get("w", "")):
+                w["w"] = roman.to_roman(w["w"])
+
+    # 3. HINDI / MARATHI MODE:
+    # If explicit Roman script was requested, convert to Roman script; otherwise preserve Devanagari.
+    elif lang in ("hi", "hindi", "mr", "marathi"):
+        if script_pref == "roman":
+            for w in words:
+                if roman.needs_roman(w.get("w", "")):
+                    w["w"] = roman.to_roman(w["w"])
+
     return words
 
 # Benchmark System for Word Error Rate (WER) & Character Error Rate (CER)
