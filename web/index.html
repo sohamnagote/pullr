@@ -1774,7 +1774,8 @@ function postPills(c) {
 function clipHtml(j, c) {
   const m = `/media/${j.id}/`, a = `data-j="${j.id}" data-c="${esc(c.id)}"`;
   const body = c.status === "done" ? `<img src="${m}${esc(c.cover)}?v=${c.version}" alt="" loading="lazy"><span class="veil"><span>${ic("play")}</span></span>`
-    : c.status === "error" ? `<span class="making" style="animation:none;color:var(--bad);background:var(--bad-soft)">Could not make this clip. Open it to try again.</span>`
+    : c.status === "error" ? (c.cover ? `<img src="${m}${esc(c.cover)}?v=${c.version}" alt="" loading="lazy" style="filter:grayscale(60%) opacity(0.6)"><span class="making" style="animation:none;color:var(--bad);background:rgba(255,230,230,0.9);font-size:11px;padding:6px 8px;line-height:1.3">${ic("warn")}${esc(c.error || "Rendering failed. Click Retry to re-make.")}</span>`
+      : `<span class="making" style="animation:none;color:var(--bad);background:var(--bad-soft);font-size:11px;padding:8px;line-height:1.3">${ic("warn")}${esc(c.error || "Could not make this clip. Click Retry.")}</span>`)
     : `<span class="making">${c.status === "rendering" ? "Making this clip…" : "Waiting its turn…"}</span>`;
   const key = `c:${j.id}:${c.id}`, busyClip = c.status === "queued" || c.status === "rendering";
   return `<article class="clip ${sel().has(key) ? "picked" : ""}">
@@ -1790,6 +1791,7 @@ function clipHtml(j, c) {
         <button class="btn sm icon ghost" data-act="copy" ${a} title="Copy post text" aria-label="Copy post text">${ic("copy")}</button>
         ${busyClip ? "" : `<button class="btn sm icon ghost" data-act="delclip" ${a} title="Delete this clip" aria-label="Delete this clip">${ic("trash")}</button>`}
         <span class="grow"></span>
+        ${c.status === "error" ? `<button class="btn sm primary" data-act="remakeclip" ${a} title="Retry making this clip">Retry</button>` : ""}
         ${c.status === "done" ? `<button class="btn sm" data-act="openclip" ${a}>${ic("send")}Post</button>` : ""}
       </div>
     </div></article>`;
@@ -1837,7 +1839,7 @@ function jobHtml(j) {
         <label class="selck" title="Select this video and its clips"><input type="checkbox" data-sel="j:${j.id}" ${sel().has("j:" + j.id) ? "checked" : ""} aria-label="Select this video"></label>`}</div></div>
     ${busy ? `<div class="bar"><i style="width:${Math.round(j.progress * 100)}%"></i></div><div class="row" style="justify-content:space-between"><p class="sub">${esc(j.stage)} · ${Math.round(j.progress * 100)}%</p><button class="btn sm ghost" data-act="canceljob" data-j="${j.id}" style="font-size:12px;padding:2px 8px">Stop</button></div>` : ""}
     ${j.status === "done" && !j.clips.length ? `<p class="sub">${esc(j.stage)}</p>` : ""}
-    ${j.error ? `<div class="err">${esc(j.error)}<button class="rep" data-act="report" data-ctx="${esc("Video failed: " + (j.title || j.source.name || "") + " | " + j.error)}">Report this</button></div>` : ""}${j.ai?.note ? `<p class="sub">${esc(j.ai.note)}</p>` : ""}
+    ${j.error ? `<div class="err">${esc(j.error)}<button class="btn sm primary" data-act="retryjob" data-j="${j.id}" style="margin-left:8px">Retry video</button><button class="rep" data-act="report" data-ctx="${esc("Video failed: " + (j.title || j.source.name || "") + " | " + j.error)}">Report this</button></div>` : ""}${j.ai?.note ? `<p class="sub">${esc(j.ai.note)}</p>` : ""}
     ${j.clips.length ? `<div class="grid">${j.clips.map(c => clipHtml(j, c)).join("")}</div>` : ""}`;
 }
 /* ---- selecting several videos and clips: delete or download them together */
@@ -2700,6 +2702,34 @@ document.addEventListener("click", async e => {
         await tick();
       } catch (err) {
         toast(err.message, "bad");
+      }
+      return;
+    }
+    if (a === "remakeclip") {
+      b.disabled = true;
+      try {
+        await send(`/api/jobs/${encodeURIComponent(d.j)}/clips/${encodeURIComponent(d.c)}/retry`, {});
+        toast("Clip queued for re-making.", "ok");
+      } catch (e) {
+        toast(`Could not retry clip: ${e.message}`, "bad");
+      } finally {
+        b.disabled = false;
+        S.status = await api("/api/status");
+        await tick();
+      }
+      return;
+    }
+    if (a === "retryjob") {
+      b.disabled = true;
+      try {
+        await send(`/api/jobs/${encodeURIComponent(d.j)}/retry`, {});
+        toast("Video queued for processing.", "ok");
+      } catch (e) {
+        toast(`Could not retry video: ${e.message}`, "bad");
+      } finally {
+        b.disabled = false;
+        S.status = await api("/api/status");
+        await tick();
       }
       return;
     }

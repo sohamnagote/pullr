@@ -1076,6 +1076,27 @@ def cancel_job(jid: str):
     return {"ok": True, "status": job["status"]}
 
 
+@app.post("/api/jobs/{jid}/retry")
+def retry_job(jid: str):
+    _job_or_404(jid)
+    try:
+        updated = jobs.retry_job(jid)
+        return {"ok": True, "job": jobs.public(updated)}
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/jobs/{jid}/clips/{cid}/retry")
+def retry_clip(jid: str, cid: str):
+    _clip_or_404(jid, cid)
+    try:
+        jobs.request_render(jid, cid, {})
+        job = _job_or_404(jid)
+        return {"ok": True, "job": jobs.public(job)}
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
 @app.delete("/api/jobs/{jid}")
 def delete_job(jid: str):
     job = _job_or_404(jid)

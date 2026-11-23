@@ -702,13 +702,12 @@ def generate_hook_titles(clip_text: str, first_seconds_text: str = "", lang: str
     Includes a high-precision local semantic title generator when offline.
     """
     hook_sample = (first_seconds_text or clip_text[:180]).strip()
-    is_hinglish = (lang or "").lower() in ("hinglish", "hi", "hindi") or any(
-        w in hook_sample.lower() for w in ["bhai", "yaar", "kya", "ye", "mat", "kaise", "kare", "karna", "nahi"]
-    )
+    is_hinglish = (lang or "").lower() in ("hinglish", "hi", "hindi") or bool(re.search(
+        r"\b(bhai|yaar|kya|ye|yeh|mat|kaise|kare|karna|karenge|nahi|nahin|sach|galti)\b", hook_sample.lower()
+    ))
     
-    # Try online AI model if user has explicitly enabled online AI and key is configured
-    # Defaults to local high-precision semantic synthesizer to ensure instantaneous offline performance
-    if config.env("PEAKCUT_ONLINE_AI", "0") == "1" and config.ai_ready():
+    # Use Gemini / configured AI service whenever ready
+    if config.ai_ready():
         prompt = f"""You are an elite short-form video editor and YouTube/Reels strategist.
 Analyze the transcript of a video clip, with particular focus on the first 3 to 10 seconds (the spoken opening hook).
 

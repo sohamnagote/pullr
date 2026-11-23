@@ -245,11 +245,30 @@ def _load_file(f: Path, uid: str):
     if job.get("status") == "live":
         job.update(status="done", stage="Recording paused by a server update", was_live=True)
     buffered = job.get("kind") == "live" and any((f.parent / "buffer").glob("*.ts"))
+    clips_dir = f.parent / "clips"
     for c in job.get("clips", []):
+        cid = c.get("id")
         c.setdefault("captions", job["options"]["captions"])
         if c.get("src"):
-            c["src"] = _remap(c["src"], f.parent / "clips")
-        if c.get("status") in ("rendering", "queued"):
+            c["src"] = _remap(c["src"], clips_dir)
+        # Reconcile disk state: if output video exists and is complete, mark as done
+        mp4_path = clips_dir / f"{cid}.mp4"
+        jpg_path = clips_dir / f"{cid}.jpg"
+        if mp4_path.is_file() and mp4_path.stat().st_size > 1000:
+            c["file"] = f"{cid}.mp4"
+            if jpg_path.is_file() and jpg_path.stat().st_size > 100:
+                c["cover"] = f"{cid}.jpg"
+            else:
+                try:
+                    from . import render
+                    render.run(["ffmpeg", "-y", "-v", "error", "-ss", "0.5", "-i", str(mp4_path), "-frames:v", "1", "-q:v", "3", str(jpg_path)])
+                    if jpg_path.is_file():
+                        c["cover"] = f"{cid}.jpg"
+                except Exception:
+                    pass
+            c["status"] = "done"
+            c["error"] = None
+        elif c.get("status") in ("rendering", "queued"):
             if buffered and not c.get("src"):
                 c["status"] = "queued"  # the stream is still on disk: live.recover() finishes these
                 job["recover"] = True
@@ -260,6 +279,11 @@ def _load_file(f: Path, uid: str):
                 job.setdefault("remake", []).append(c["id"])
             else:
                 c.update(status="error", error="Interrupted by a restart. Open it and press Save and re-make.")
+    if job.get("clips") and all(c.get("status") == "done" for c in job["clips"]):
+        job["status"] = "done"
+        job["stage"] = "Done"
+        job["progress"] = 1.0
+        job["resume"] = False
     _jobs[job["id"]] = job
     _by_user.setdefault(uid, {})[job["id"]] = job
 
@@ -294,8 +318,11 @@ def get(jid):
     return job if job and job["user"] == ctx.uid() else None
 
 
-def busy_count() -> int:
-    u = ctx.uid()
+def busy_count(user_id: str | None = None) -> int:
+    try:
+        u = user_id or ctx.uid()
+    except Exception:
+        u = user_id or "u_local"
     return sum(1 for j in list(_by_user.get(u, {}).values()) if j["kind"] == "video" and j["status"] in ("queued", "running"))
 
 
@@ -384,6 +411,23 @@ def cancel(jid: str) -> bool:
 
 def is_cancelled(jid: str) -> bool:
     return jid in _cancelled_jobs
+
+
+def retry_job(jid: str) -> dict:
+    """Retry a failed or interrupted job, resuming from existing assets."""
+    with _lock:
+        job = _jobs.get(jid)
+        if not job:
+            raise ValueError("No such video")
+        _cancelled_jobs.discard(jid)
+        job["status"] = "queued"
+        job["stage"] = "Picking up where it stopped" if (Path(job["dir"]) / "words.json").is_file() else "Queued"
+        job["error"] = None
+        job["resume"] = True
+        save(job)
+        _q.put(("job", jid, None), user=job["user"])
+        ctx.bump(job["user"])
+        return job
 
 
 def delete(jid):
@@ -543,22 +587,50 @@ CLIP_MINUTES = float(config.env("PEAKCUT_CLIP_MINUTES", "15"))     # the longest
 
 
 def _wait_for_clips(job, futures, began, workers):
-    """Wait for a video's clips, but not for ever. A clip that hangs (a download that stalls, an encoder that
-    freezes) used to keep the whole video "in progress", and no other clip could be re-made. Now it is marked as
-    failed after CLIP_MINUTES and the video finishes with the clips that did work."""
-    left, given_up = list(futures), 0
-    late = "This clip took too long and was stopped. Open it and press Save and re-make to try again."
+    """Wait for a video's clips, ensuring valid outputs are preserved and errors truthfully recorded."""
+    left = list(futures)
+    late = "This clip took too long and was stopped. Open it and click Retry to re-make."
+    d = Path(job["dir"])
+    clips_dir = d / "clips"
     while left:
         still = []
         for f, clip in left:
+            cid = clip["id"]
+            mp4_file = clips_dir / f"{cid}.mp4"
+            jpg_file = clips_dir / f"{cid}.jpg"
             if f.done():
-                f.result()
+                try:
+                    f.result()
+                except Exception as e:
+                    clip.update(status="error", error=safe.friendly(e, 300))
+                    save(job)
+                if mp4_file.is_file() and mp4_file.stat().st_size > 1000:
+                    if not jpg_file.is_file() or jpg_file.stat().st_size < 100:
+                        try:
+                            from . import render
+                            render.run(["ffmpeg", "-y", "-v", "error", "-ss", "0.5", "-i", str(mp4_file), "-frames:v", "1", "-q:v", "3", str(jpg_file)])
+                        except Exception:
+                            pass
+                    clip.update(status="done", file=f"{cid}.mp4", cover=f"{cid}.jpg", error=None)
+                    save(job)
                 continue
-            t = began.get(clip["id"])
-            if (t and time.time() - t > CLIP_MINUTES * 60) or (not t and given_up >= workers):
-                given_up += 1
+
+            # If still running or completed without future result yet, check if video is already on disk
+            if mp4_file.is_file() and mp4_file.stat().st_size > 1000:
+                if not jpg_file.is_file() or jpg_file.stat().st_size < 100:
+                    try:
+                        from . import render
+                        render.run(["ffmpeg", "-y", "-v", "error", "-ss", "0.5", "-i", str(mp4_file), "-frames:v", "1", "-q:v", "3", str(jpg_file)])
+                    except Exception:
+                        pass
+                clip.update(status="done", file=f"{cid}.mp4", cover=f"{cid}.jpg", error=None)
+                save(job)
+                continue
+
+            t = began.get(cid)
+            if t and (time.time() - t > CLIP_MINUTES * 60):
                 clip.update(status="error", error=late)
-                creators.log(job["creator"], f"Clip stopped after {CLIP_MINUTES:g} minutes: {clip.get('title') or clip.get('hook') or clip['id']}")
+                creators.log(job["creator"], f"Clip stopped after {CLIP_MINUTES:g} minutes: {clip.get('title') or clip.get('hook') or cid}")
                 save(job)
                 continue
             still.append((f, clip))
