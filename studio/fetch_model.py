@@ -229,7 +229,7 @@ def verify_model(lang: str, force: bool = False) -> dict:
     """Comprehensive integrity and loadability verification for a model."""
     if not force and lang in _verify_cache:
         c_time, c_val = _verify_cache[lang]
-        if time.time() - c_time < 15:
+        if time.time() - c_time < 3600:
             return dict(c_val)
 
     meta = MODELS_META.get(lang)

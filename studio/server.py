@@ -618,14 +618,29 @@ def _speech_brief() -> dict:
     """Which spoken languages can be transcribed here: for the language choice when adding a video."""
     from . import fetch_model
     brief = {}
+    w_check = fetch_model.check_whisper_installed()
+    whisper_ready = w_check["installed"]
+    whisper_size = w_check["size_bytes"]
+    whisper_display = fetch_model.format_size(whisper_size)
     for k, meta in fetch_model.MODELS_META.items():
-        v = fetch_model.verify_model(k)
-        brief[k] = {
-            "label": meta["label"],
-            "size_mb": round(v.get("size_bytes", 0) / (1024 * 1024), 1),
-            "size_display": v.get("size_display", "0 MB"),
-            "state": v.get("state", "missing")
-        }
+        engine = meta.get("engine")
+        if engine == "whisper":
+            brief[k] = {
+                "label": meta["label"],
+                "size_mb": round(whisper_size / (1024 * 1024), 1),
+                "size_display": whisper_display,
+                "state": "ready" if whisper_ready else "missing"
+            }
+        else:
+            d = fetch_model.folder(k)
+            installed = d.is_dir() and (d / "tokens.txt").is_file()
+            sz = fetch_model.get_actual_size_bytes(d) if installed else 0
+            brief[k] = {
+                "label": meta["label"],
+                "size_mb": round(sz / (1024 * 1024), 1),
+                "size_display": fetch_model.format_size(sz),
+                "state": "ready" if installed else "missing"
+            }
     return brief
 
 
