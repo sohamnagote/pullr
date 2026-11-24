@@ -38,7 +38,7 @@ def _quiet(fn):
 
 app = FastAPI(title="PeakCut", docs_url=None, redoc_url=None, openapi_url=None)
 WEB = config.ROOT / "web"
-OPEN = ("/api/auth/", "/pub/", "/api/public", "/auth/google/", "/auth/verify", "/brand/", "/assets/", "/healthz", "/favicon.ico", "/robots.txt", "/sitemap.xml")
+OPEN = ("/api/auth/", "/pub/", "/api/public", "/auth/google/", "/auth/verify", "/brand/", "/assets/", "/healthz", "/favicon.ico", "/robots.txt", "/sitemap.xml", "/manifest.json")
 PAGES = {"/": "landing.html", "/login": "auth.html", "/signup": "auth.html", "/reset": "reset.html",
          "/privacy": "legal.html", "/terms": "legal.html", "/acceptable-use": "legal.html"}
 VIDEO_TYPES = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".ts", ".flv"}
@@ -465,7 +465,18 @@ def asset(name: str):
 
 @app.get("/favicon.ico")
 def favicon():
+    ico_path = WEB / "brand" / "peakcut.ico"
+    if ico_path.is_file():
+        return FileResponse(ico_path, media_type="image/x-icon", headers={"Cache-Control": "public, max-age=604800"})
     return RedirectResponse("/brand/favicon.svg", 308)
+
+
+@app.get("/manifest.json")
+def pwa_manifest():
+    manifest_file = WEB / "manifest.json"
+    if not manifest_file.is_file():
+        raise HTTPException(404)
+    return FileResponse(manifest_file, media_type="application/manifest+json", headers={"Cache-Control": "public, max-age=86400"})
 
 
 # ================================================================ sign up, sign in, sign out
