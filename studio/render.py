@@ -206,11 +206,19 @@ def _hook_events(hook: str, dur: float, y: float, overlay_cfg: dict = None) -> l
 
 
 def build_ass(words, start, end, hook, style_name, highlight, hook_y, cap_y, title_overlay: dict = None) -> str:
-    st = STYLES.get(style_name, STYLES["bounce"])
+    global STYLES
+    STYLES = templates.get_templates()
+    st = STYLES.get(style_name) or STYLES.get(templates.LEGACY_MAP.get(style_name, "viral_impact")) or next(iter(STYLES.values()))
     words = [dict(w, s=w["s"] - CAPTION_LEAD, e=w["e"] - CAPTION_LEAD) for w in words]
     strong = {_key(h) for h in highlight if _key(h)}
     has_devanagari = any(roman.has_hindi(w.get("w", "")) for w in words)
     cap_font = ("Nirmala UI" if has_devanagari and st["font"] in ("Anton", "Archivo Black") else st["font"])
+    
+    shadow_val = st.get("shadow", 2)
+    shadow_col = st.get("shadow_color", "000000")
+    outline_col = st.get("outline_color", "000000")
+    outline_w = st.get("outline", 6)
+    
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -220,7 +228,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{cap_font},{st['size']},&H00{st['base']},&H00{st['base']},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,{st['outline']},0,5,0,0,0,1
+Style: Cap,{cap_font},{st['size']},&H00{st['base']},&H00{st['base']},&H00{outline_col},&H00{shadow_col},0,0,0,0,100,100,0,0,1,{outline_w},{shadow_val},5,0,0,0,1
 Style: Hook,{HOOK['font']},{HOOK['size']},&H00{HOOK['ink']},&H00{HOOK['ink']},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1
 
 [Events]
@@ -234,6 +242,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     for i, w in enumerate(inside[:-1]):
         w["e"] = max(w["s"], min(w["e"], inside[i + 1]["s"]))
     groups = _groups(inside, st["per"])
+    
+    # Custom Y positioning support
+    effective_cap_y = st.get("position_y") if st.get("position_y") and st.get("position_y") > 500 else cap_y
+    anim_type = st.get("animation", "pop")
+    
     for gi, g in enumerate(groups):
         g_start = max(0.0, g[0]["s"] - start)
         g_end = min(g[-1]["e"] + 0.25, groups[gi + 1][0]["s"] if gi + 1 < len(groups) else end) - start
@@ -244,38 +257,49 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             t = re.sub(r"[.,;:]+$", "", x["w"])
             texts.append(t.upper() if st["upper"] else t)
         if not all(roman.drawable(t) for t in texts):
-            # A script the caption font cannot draw (Japanese, Thai, Chinese...): its words cannot be measured, so
-            # they are not placed one by one. The line is drawn whole and centred, in a font the system has for it.
             line = " ".join(texts)
             fs = max(44, min(int(st["size"] * 0.7), int(1500 / max(1, len(line)) * 1.6)))
-            ev.append(f"Dialogue: 1,{_ts(g_start)},{_ts(g_end)},Cap,,60,60,0,,{{\\an5\\pos({W // 2},{cap_y:.0f})\\q0\\fs{fs}}}{line}")
+            ev.append(f"Dialogue: 1,{_ts(g_start)},{_ts(g_end)},Cap,,60,60,0,,{{\\an5\\pos({W // 2},{effective_cap_y:.0f})\\q0\\fs{fs}}}{line}")
             continue
         size = st["size"]
-        gap = f.width("n n", size) - 2 * f.width("n", size) + (2 * st["outline"] + 6) * size / st["size"]   # a space, plus room for both outlines
+        gap = f.width("n n", size) - 2 * f.width("n", size) + (2 * outline_w + 6) * size / st["size"]
         total = sum(f.width(t, size) for t in texts) + gap * (len(texts) - 1)
-        if total > CAP_MAX_W:                                  # a long phrase: shrink it to fit, never run off the frame
+        if total > CAP_MAX_W:
             size = max(36, int(size * CAP_MAX_W / total))
-            gap = f.width("n n", size) - 2 * f.width("n", size) + (2 * st["outline"] + 6) * size / st["size"]   # a space, plus room for both outlines
+            gap = f.width("n n", size) - 2 * f.width("n", size) + (2 * outline_w + 6) * size / st["size"]
             total = sum(f.width(t, size) for t in texts) + gap * (len(texts) - 1)
-        cy = cap_y - f.cap_shift(size)
+        cy = effective_cap_y - f.cap_shift(size)
         x = (W - total) / 2
         p = st["pop"]
         for i, (w, t) in enumerate(zip(g, texts)):
             wd = f.width(t, size)
-            p = max(104, min(st["pop"], 100 + int(2200 / max(wd, 1))))   # long words grow less, so they never touch their neighbours
+            p = max(104, min(st["pop"], 100 + int(2200 / max(wd, 1))))
             pos = f"\\an5\\pos({x + wd / 2:.0f},{cy:.0f})\\fs{size}"
             x += wd + gap
             a = max(g_start, w["s"] - start)
             b = (g[i + 1]["s"] - start) if i + 1 < len(g) else g_end
             base = st["strong"] if _key(w["w"]) in strong else st["base"]
-            if a - g_start >= 0.02:                                                   # waiting to be said
+            
+            # Animation styling matching preview
+            if anim_type == "impact":
+                active_anim = f"\\fscx108\\fscy108\\t(0,50,\\fscx{p + 4}\\fscy{p + 4})\\t(50,180,\\fscx{p}\\fscy{p})"
+            elif anim_type == "bounce":
+                active_anim = f"\\fscx92\\fscy92\\t(0,80,\\fscx{p + 6}\\fscy{p + 6})\\t(80,220,\\fscx{p}\\fscy{p})"
+            elif anim_type in ("fade", "cinematic"):
+                active_anim = f"\\fad(60,60)\\fscx100\\fscy100"
+            elif anim_type == "neon":
+                active_anim = f"\\c&H{st['active']}&\\3c&H{st.get('strong', 'FFFF00')}&\\t(0,100,\\fscx{p}\\fscy{p})"
+            elif anim_type == "rgb":
+                active_anim = f"\\fscx95\\fscy95\\t(0,90,\\fscx{p}\\fscy{p})"
+            else:
+                active_anim = f"\\fscx94\\fscy94\\t(0,90,\\fscx{p}\\fscy{p})\\t(90,200,\\fscx{p - 5}\\fscy{p - 5})"
+                
+            if a - g_start >= 0.02:
                 ev.append(f"Dialogue: 1,{_ts(g_start)},{_ts(a)},Cap,,0,0,0,,{{{pos}\\c&H{base}&}}{t}")
-            if b - a >= 0.02:                                                         # being said: colour and a quick pop, in front
-                ev.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}\\c&H{st['active']}&\\fscx94\\fscy94"
-                          f"\\t(0,90,\\fscx{p}\\fscy{p})\\t(90,200,\\fscx{p - 5}\\fscy{p - 5})}}{t}")
-            if g_end - b >= 0.02:                                                     # said
-                ev.append(f"Dialogue: 1,{_ts(b)},{_ts(g_end)},Cap,,0,0,0,,{{{pos}\\c&H{base}&\\fscx{p - 5}\\fscy{p - 5}"
-                          f"\\t(0,90,\\fscx100\\fscy100)}}{t}")
+            if b - a >= 0.02:
+                ev.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}\\c&H{st['active']}&{active_anim}}}{t}")
+            if g_end - b >= 0.02:
+                ev.append(f"Dialogue: 1,{_ts(b)},{_ts(g_end)},Cap,,0,0,0,,{{{pos}\\c&H{base}&\\fscx{p - 5}\\fscy{p - 5}\\t(0,90,\\fscx100\\fscy100)}}{t}")
     return head + "\n".join(ev) + "\n"
 
 

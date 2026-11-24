@@ -1,7 +1,10 @@
 ' PeakCut Silent Application Launcher Wrapper
-' Runs launch.ps1 completely in background without any flashing console window
+' Runs PeakCut-Launcher.ps1 in background without any persistent terminal window
 Set WshShell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 ScriptDir = fso.GetParentFolderName(WScript.ScriptFullName)
-psCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & ScriptDir & "\launch.ps1"""
+AppDir = fso.GetParentFolderName(ScriptDir)
+WshShell.CurrentDirectory = AppDir
+
+psCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & AppDir & "\PeakCut-Launcher.ps1"""
 WshShell.Run psCmd, 0, False

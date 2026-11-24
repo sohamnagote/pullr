@@ -13,8 +13,12 @@ param(
 $ErrorActionPreference = "Continue"
 
 # 1. Resolve Application Directory
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$AppDir = Split-Path -Parent $ScriptDir
+$AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+if (Test-Path (Join-Path $AppDir "studio")) {
+    # Called from root
+} else {
+    $AppDir = Split-Path -Parent $AppDir
+}
 Set-Location $AppDir
 
 $DataDir = Join-Path $AppDir "data"
@@ -77,12 +81,11 @@ if (-not $Force) {
 $targetPid = $null
 
 if (Test-Path $PidFile) {
-    $rawPid = (Get-Content $PidFile -Raw).Trim()
+    $rawPid = (Get-Content $PidFile -Raw -ErrorAction SilentlyContinue).Trim()
     if ($rawPid -match '^\d+$') {
         $candidatePid = [int]$rawPid
         $p = Get-Process -Id $candidatePid -ErrorAction SilentlyContinue
         if ($p) {
-            # Verify process belongs to PeakCut
             $procName = $p.ProcessName.ToLower()
             if ($procName -like "*python*") {
                 $targetPid = $candidatePid
@@ -94,15 +97,16 @@ if (Test-Path $PidFile) {
 # If PID file was missing or stale, inspect port 8765 safely
 if (-not $targetPid) {
     try {
-        $tcp = Get-NetTCPConnection -LocalPort 8765 -ErrorAction SilentlyContinue
-        if ($tcp) {
-            $candidatePid = ($tcp | Select-Object -First 1).OwningProcess
-            $p = Get-Process -Id $candidatePid -ErrorAction SilentlyContinue
-            if ($p -and $p.ProcessName.ToLower() -like "*python*") {
-                # Double-check it responds to healthz as PeakCut
-                $res = Invoke-RestMethod -Uri "http://127.0.0.1:8765/healthz" -Method Get -TimeoutSec 1 -ErrorAction SilentlyContinue
-                if ($res -and $res.ok -eq $true) {
-                    $targetPid = $candidatePid
+        $listenConns = Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue
+        if ($listenConns) {
+            $candidatePid = ($listenConns | Select-Object -First 1).OwningProcess
+            if ($candidatePid -and $candidatePid -ne 0) {
+                $p = Get-Process -Id $candidatePid -ErrorAction SilentlyContinue
+                if ($p -and $p.ProcessName.ToLower() -like "*python*") {
+                    $res = Invoke-RestMethod -Uri "http://127.0.0.1:8765/healthz" -Method Get -TimeoutSec 1 -ErrorAction SilentlyContinue
+                    if ($res -and $res.ok -eq $true) {
+                        $targetPid = $candidatePid
+                    }
                 }
             }
         }
@@ -117,10 +121,28 @@ if (-not $targetPid) {
     exit 0
 }
 
-# 4. Gracefully Stop the Target Process
+# 4. Gracefully Stop the Target Process and any child/parent runner
 Log-Message "Terminating PeakCut backend process (PID: $targetPid)..."
 try {
-    Stop-Process -Id $targetPid -Force -ErrorAction Stop
+    # Find any parent server_runner or child processes
+    $allPidsToStop = @($targetPid)
+    try {
+        $parentProc = (Get-CimInstance Win32_Process -Filter "ProcessId = $targetPid").ParentProcessId
+        if ($parentProc -and $parentProc -ne 0) {
+            $pProc = Get-Process -Id $parentProc -ErrorAction SilentlyContinue
+            if ($pProc -and $pProc.ProcessName.ToLower() -like "*python*") {
+                $allPidsToStop += $parentProc
+            }
+        }
+        $childProcs = Get-CimInstance Win32_Process -Filter "ParentProcessId = $targetPid"
+        foreach ($cp in $childProcs) {
+            $allPidsToStop += $cp.ProcessId
+        }
+    } catch {}
+
+    foreach ($pidToKill in ($allPidsToStop | Select-Object -Unique)) {
+        Stop-Process -Id $pidToKill -Force -ErrorAction SilentlyContinue
+    }
     Log-Message "PeakCut process (PID: $targetPid) stopped successfully." "SUCCESS"
 } catch {
     Log-Message "Failed to stop process ${targetPid}: $_" "ERROR"
@@ -131,10 +153,9 @@ if (Test-Path $PidFile) {
     Remove-Item $PidFile -Force -ErrorAction SilentlyContinue
 }
 
-# Wait up to 3 seconds for port release
 for ($i = 0; $i -lt 6; $i++) {
-    $tcp = Get-NetTCPConnection -LocalPort 8765 -ErrorAction SilentlyContinue
-    if (-not $tcp) {
+    $listenConns = Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue
+    if (-not $listenConns) {
         break
     }
     Start-Sleep -Milliseconds 500

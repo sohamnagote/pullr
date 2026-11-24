@@ -2,8 +2,8 @@
 .SYNOPSIS
     PeakCut Desktop and Start Menu Shortcut Creator
 .DESCRIPTION
-    Creates or updates Windows Desktop and Start Menu shortcuts pointing to the standalone launcher
-    with the official multi-resolution PeakCut application icon.
+    Creates or updates Windows Desktop and Start Menu shortcuts pointing directly to the
+    standalone launcher with the official multi-resolution PeakCut application icon.
 #>
 param(
     [switch]$Silent
@@ -14,8 +14,8 @@ $ErrorActionPreference = "Continue"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $AppDir = Split-Path -Parent $ScriptDir
 $IcoPath = Join-Path $AppDir "peakcut.ico"
-$SilentLauncher = Join-Path $ScriptDir "launch_silent.vbs"
 $BatchLauncher = Join-Path $AppDir "Launch PeakCut.bat"
+$VbsLauncher = Join-Path $ScriptDir "launch_silent.vbs"
 
 # Ensure icon exists
 if (-not (Test-Path $IcoPath)) {
@@ -37,7 +37,7 @@ $DesktopLnk = Join-Path $DesktopDir "PeakCut.lnk"
 try {
     $Shortcut = $WshShell.CreateShortcut($DesktopLnk)
     $Shortcut.TargetPath = "wscript.exe"
-    $Shortcut.Arguments = "`"$SilentLauncher`""
+    $Shortcut.Arguments = "`"$VbsLauncher`""
     $Shortcut.WorkingDirectory = $AppDir
     $Shortcut.WindowStyle = 1
     $Shortcut.Description = "Launch PeakCut Personal AI Clipping Workstation"
@@ -61,7 +61,7 @@ $StartMenuLnk = Join-Path $StartMenuDir "PeakCut.lnk"
 try {
     $ShortcutSM = $WshShell.CreateShortcut($StartMenuLnk)
     $ShortcutSM.TargetPath = "wscript.exe"
-    $ShortcutSM.Arguments = "`"$SilentLauncher`""
+    $ShortcutSM.Arguments = "`"$VbsLauncher`""
     $ShortcutSM.WorkingDirectory = $AppDir
     $ShortcutSM.WindowStyle = 1
     $ShortcutSM.Description = "Launch PeakCut Personal AI Clipping Workstation"

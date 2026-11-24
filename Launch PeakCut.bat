@@ -3,7 +3,7 @@ setlocal
 title PeakCut Personal AI Workstation
 cd /d "%~dp0"
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\launch.ps1" %*
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "PeakCut-Launcher.ps1" %*
 
 if %errorlevel% neq 0 (
     echo.
