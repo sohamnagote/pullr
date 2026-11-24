@@ -21,6 +21,11 @@ CLAUDE.local.md
 .vscode/
 .idea/
 *.bat
+!Launch PeakCut.bat
+!Stop PeakCut.bat
+!run_peakcut.bat
+!setup_peakcut.bat
+!scripts/*.bat
 Thumbs.db
 .DS_Store
 
