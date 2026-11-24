@@ -511,6 +511,27 @@ def save_post_text(job, clip, changes: dict):
         pass
 
 
+def save_clip_social_captions(job, clip, captions_data: dict) -> dict:
+    """Save AI-generated social publishing captions for a clip."""
+    with _lock:
+        clip["social_captions"] = captions_data
+    save(job)
+    side = Path(job["dir"]) / "clips" / f"{clip['id']}.json"
+    try:
+        if side.is_file():
+            curr = json.loads(side.read_text(encoding="utf-8"))
+            curr["social_captions"] = captions_data
+            side.write_text(json.dumps(curr, indent=1), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+    return captions_data
+
+
+def get_clip_social_captions(job, clip) -> dict:
+    """Retrieve saved social publishing captions for a clip."""
+    return clip.get("social_captions") or {}
+
+
 def spoken_in(job, clip) -> str:
     """What is said during a clip, from the video's transcript."""
     try:

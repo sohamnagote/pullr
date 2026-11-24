@@ -45,6 +45,138 @@
   --ease-smooth: cubic-bezier(0.25, 1, 0.5, 1);
 }
 
+/* ============================================================ Dark Mode Theme */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #130E0A;
+  --muted: #1F1712;
+  --line: #33251D;
+  --line-2: #443227;
+  --text: #F8F3EF;
+  --dim: #C4B5AA;
+  --faint: #8B7C72;
+  --brand-ink: #FFEBDC;
+  --brand-soft: rgba(255, 139, 51, 0.22);
+  --brand-deep: #FFB27A;
+  --glass-nav: rgba(19, 13, 9, 0.94);
+  --glass-nav-border: rgba(255, 255, 255, 0.08);
+  --glass-topbar: rgba(19, 13, 9, 0.88);
+  --glass-card: rgba(30, 22, 16, 0.88);
+  --glass-card-hover: rgba(42, 30, 22, 0.96);
+  --glass-card-border: rgba(255, 178, 122, 0.18);
+  --glass-card-highlight: rgba(255, 255, 255, 0.07);
+  --glass-subtle: rgba(255, 255, 255, 0.06);
+  --glass-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.45);
+  --glass-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.6);
+  --glass-shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.75);
+  --glass-shadow-modal: 0 32px 72px rgba(0, 0, 0, 0.88), 0 0 0 1px rgba(255, 178, 122, 0.25);
+}
+
+[data-theme="dark"] body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+[data-theme="dark"] .card,
+[data-theme="dark"] .ob,
+[data-theme="dark"] .nstep,
+[data-theme="dark"] .composer,
+[data-theme="dark"] .composer.compact,
+[data-theme="dark"] dialog,
+[data-theme="dark"] .tpl-card {
+  background: var(--glass-card) !important;
+  color: var(--text) !important;
+  border-color: var(--glass-card-border) !important;
+}
+
+[data-theme="dark"] input:not([type=checkbox],[type=radio],[type=file],[type=range]),
+[data-theme="dark"] select,
+[data-theme="dark"] textarea {
+  background: rgba(26, 18, 13, 0.9) !important;
+  color: var(--text) !important;
+  border-color: var(--line) !important;
+}
+
+[data-theme="dark"] .chip,
+[data-theme="dark"] .btn:not(.primary) {
+  background: rgba(42, 30, 22, 0.8);
+  color: var(--text);
+  border-color: var(--line);
+}
+
+/* ============================================================ Global Selection System (Part 15) */
+.selected-card,
+.clip.picked,
+[aria-selected="true"],
+.selected-state,
+.cap-card.selected,
+.key-card.primary-active {
+  border-color: var(--brand) !important;
+  background: var(--brand-soft) !important;
+  box-shadow: 0 0 0 2px var(--brand), 0 6px 20px rgba(255, 139, 51, 0.28) !important;
+  transform: translateY(-2px);
+  position: relative;
+  transition: border-color 0.16s var(--ease-apple), background 0.16s var(--ease-apple), box-shadow 0.16s var(--ease-apple), transform 0.16s var(--ease-apple);
+}
+
+.selected-card::after,
+.clip.picked::after,
+.cap-card.selected::after {
+  content: "✓";
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 22px;
+  height: 22px;
+  background: var(--brand);
+  color: var(--brand-ink);
+  font-size: 13px;
+  font-weight: 800;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(255, 139, 51, 0.4);
+  animation: appleSelectPop 0.18s var(--ease-spring) both;
+  z-index: 10;
+}
+@keyframes appleSelectPop {
+  from { transform: scale(0.3); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+/* Clear Distinction: Hover vs Active vs Selected */
+.btn:hover:not(:disabled) {
+  border-color: rgba(255, 139, 51, 0.5);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+:focus-visible {
+  outline: 2px solid var(--brand) !important;
+  outline-offset: 2px !important;
+}
+
+/* Key cards grid & cards in Settings -> AI */
+.key-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; margin-top: 14px; }
+.key-card { padding: 16px; border-radius: var(--r); background: var(--glass-card); border: 1px solid var(--glass-card-border); box-shadow: var(--glass-shadow-sm); backdrop-filter: var(--glass-blur-sm); transition: transform 0.2s var(--ease-apple), box-shadow 0.2s ease; position: relative; }
+.key-card:hover { transform: translateY(-3px); box-shadow: var(--glass-shadow-md); border-color: rgba(255,139,51,0.4); }
+.key-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.key-masked { font-family: ui-monospace, monospace; font-size: 13px; font-weight: 700; color: var(--brand-ink); padding: 4px 8px; border-radius: 6px; background: rgba(0,0,0,0.06); display: inline-block; }
+.key-pills { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+.key-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+
+/* AI Publishing Captions styles */
+.cap-grid { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.cap-card { padding: 14px 16px; border-radius: var(--r); background: var(--glass-card); border: 1px solid var(--glass-card-border); box-shadow: var(--glass-shadow-sm); transition: all 0.2s var(--ease-apple); }
+.cap-card:hover { border-color: rgba(255,139,51,0.45); box-shadow: var(--glass-shadow-md); }
+.cap-card.selected { border-color: var(--brand) !important; background: var(--brand-soft) !important; box-shadow: 0 0 0 2px var(--brand), 0 4px 16px rgba(255,139,51,0.2) !important; }
+.cap-head-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.cap-text-box { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-family: inherit; font-size: 13px; line-height: 1.45; resize: vertical; min-height: 70px; background: rgba(255,255,255,0.8); }
+.cap-tags-row { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.cap-tag { font-size: 11px; font-weight: 600; color: var(--brand); background: rgba(255,139,51,0.12); padding: 2px 8px; border-radius: 999px; }
+.cap-foot-row { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+
 /* Apple-Inspired Liquid Glass & Fluid Motion System */
 .side {
   background: var(--glass-nav);
@@ -1169,6 +1301,7 @@ dialog[open]{animation:fadein .16s ease}
 </div>
 <dialog id="clipdlg"></dialog>
 <dialog id="formdlg"></dialog>
+<dialog id="geminidlg"></dialog>
 <input type="file" id="file" accept="video/*" multiple hidden>
 <div id="toasts" role="status" aria-live="polite"></div>
 <div class="pop" id="bellpop" role="dialog" aria-label="Notifications" hidden></div>
@@ -1234,7 +1367,11 @@ const I = {
  "signout": "<path d=\"M120,216a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V40a8,8,0,0,1,8-8h64a8,8,0,0,1,0,16H56V208h56A8,8,0,0,1,120,216Zm109.66-93.66-40-40a8,8,0,0,0-11.32,11.32L204.69,120H112a8,8,0,0,0,0,16h92.69l-26.35,26.34a8,8,0,0,0,11.32,11.32l40-40A8,8,0,0,0,229.66,122.34Z\"/>",
  "shield": "<path d=\"M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z\"/>",
  "users": "<path d=\"M117.25,157.92a60,60,0,1,0-66.5,0A95.83,95.83,0,0,0,3.53,195.63a8,8,0,1,0,13.4,8.74,80,80,0,0,1,134.14,0,8,8,0,0,0,13.4-8.74A95.83,95.83,0,0,0,117.25,157.92ZM40,108a44,44,0,1,1,44,44A44.05,44.05,0,0,1,40,108Zm210.14,98.7a8,8,0,0,1-11.07-2.33A79.83,79.83,0,0,0,172,168a8,8,0,0,1,0-16,44,44,0,1,0-16.34-84.87,8,8,0,1,1-5.94-14.85,60,60,0,0,1,55.53,105.64,95.83,95.83,0,0,1,47.22,37.71A8,8,0,0,1,250.14,206.7Z\"/>",
- "lock": "<path d=\"M128,112a28,28,0,0,0-8,54.83V184a8,8,0,0,0,16,0V166.83A28,28,0,0,0,128,112Zm0,40a12,12,0,1,1,12-12A12,12,0,0,1,128,152Zm80-72H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Z\"/>"
+ "lock": "<path d=\"M128,112a28,28,0,0,0-8,54.83V184a8,8,0,0,0,16,0V166.83A28,28,0,0,0,128,112Zm0,40a12,12,0,1,1,12-12A12,12,0,0,1,128,152Zm80-72H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Z\"/>",
+ "sun": "<path d=\"M120,40V16a8,8,0,0,1,16,0V40a8,8,0,0,1-16,0Zm72,88a64,64,0,1,1-64-64A64.07,64.07,0,0,1,192,128Zm-16,0a48,48,0,1,0-48,48A48.05,48.05,0,0,0,176,128ZM58.34,69.66A8,8,0,0,0,69.66,58.34L52.69,41.37a8,8,0,0,0-11.32,11.32Zm0,116.68L41.37,203.31a8,8,0,0,0,11.32,11.32l16.97-16.97a8,8,0,0,0-11.32-11.32Zm139.32,0a8,8,0,0,0-11.32,11.32l16.97,16.97a8,8,0,0,0,11.32-11.32ZM120,216v24a8,8,0,0,0,16,0V216a8,8,0,0,0-16,0ZM40,120H16a8,8,0,0,0,0,16H40a8,8,0,0,0,0-16Zm200,0H216a8,8,0,0,0,0,16h24a8,8,0,0,0,0-16ZM186.34,58.34a8,8,0,0,0,11.32,11.32l16.97-16.97A8,8,0,0,0,203.31,41.37Z\"/>",
+ "moon": "<path d=\"M216.73,149.83a8,8,0,0,0-7.9-1.25,88.1,88.1,0,0,1-110.41-110.4,8,8,0,0,0-10.15-9.39A104,104,0,1,0,226.12,159.98,8,8,0,0,0,216.73,149.83ZM128,216a88,88,0,0,1-73.85-135.53A104.14,104.14,0,0,0,175.53,201.85,87.48,87.48,0,0,1,128,216Z\"/>",
+ "sparkles": "<path d=\"M234.34,138.34l-27.65-9.22L197.47,101.5a16,16,0,0,0-30.94,0l-9.22,27.62-27.65,9.22a16,16,0,0,0,0,30.32l27.65,9.22,9.22,27.62a16,16,0,0,0,30.94,0l9.22-27.62,27.65-9.22A16,16,0,0,0,234.34,138.34ZM182,168.31a8,8,0,0,0-5.06,5.06L168,200.08l-8.94-26.71a8,8,0,0,0-5.06-5.06L127.29,160l26.71-8.94a8,8,0,0,0,5.06-5.06L168,119.92l8.94,26.71a8,8,0,0,0,5.06,5.06L208.71,160ZM114.34,74.34,86.69,65.12,77.47,37.5a16,16,0,0,0-30.94,0L37.31,65.12,9.66,74.34a16,16,0,0,0,0,30.32l27.65,9.22,9.22,27.62a16,16,0,0,0,30.94,0l9.22-27.62,27.65-9.22A16,16,0,0,0,114.34,74.34ZM62,104.31a8,8,0,0,0-5.06,5.06L48,136.08l-8.94-26.71a8,8,0,0,0-5.06-5.06L7.29,96l26.71-8.94a8,8,0,0,0,5.06-5.06L48,55.92l8.94,26.71a8,8,0,0,0,5.06,5.06L88.71,96Z\"/>",
+ "pencil": "<path d=\"M227.31,73.37,182.63,28.69a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.69,147.31,64l24-24L216,84.69Z\"/>"
 };
 const ic = n => `<svg viewBox="0 0 256 256" aria-hidden="true">${I[n]}</svg>`;
 const navIc = (n, v) => ic(S.view === v && I[n + "_f"] ? n + "_f" : n);
@@ -1503,7 +1640,7 @@ function openAcct() {
   const u = S.status.user;
   const on = S.status.accounts !== false;
   p.innerHTML = `${on ? `<div class="who2"><b>${esc(u.name)}</b><span>${esc(u.email)}</span></div>` : ""}
-    <button data-act="go" data-v="settings">${ic("cog")}Settings</button><button data-act="go" data-v="usage">${ic("chart")}AI usage</button><button data-act="tour">${ic("play")}Take the tour</button>
+    <button data-act="go" data-v="settings">${ic("cog")}Settings</button><button data-act="toggletheme">${S.theme === "dark" ? ic("sun") : ic("moon")}${S.theme === "dark" ? "Light Mode" : "Dark Mode"}</button><button data-act="go" data-v="usage">${ic("chart")}AI usage</button><button data-act="tour">${ic("play")}Take the tour</button>
     ${on ? `<button class="danger" data-act="logout">${ic("signout")}Sign out</button>` : ""}`;
   openPop(p, $("[data-act=acctmenu]"));
 }
@@ -1619,7 +1756,8 @@ function drawShell() {  const nav = (v, icon, label, extra = "") => `<button cla
                      : `<button class="btn primary" data-act="golive"><span class="rdot"></span>${liveOn(c).length ? "Record live stream" : "Start recording"}</button>`;
   }
   if (S.view === "overview" || S.view === "library") {
-    act = `<button class="btn" data-act="refresh" title="Refresh project and processing queue">${ic("upd")}<span>Refresh</span></button>`;
+    act = `<button class="btn icon ghost" data-act="toggletheme" title="Toggle Light / Dark Mode" aria-label="Toggle Light / Dark Mode">${S.theme === "dark" ? ic("sun") : ic("moon")}</button>` +
+          `<button class="btn" data-act="refresh" title="Refresh project and processing queue">${ic("upd")}<span>Refresh</span></button>`;
   }
   const me = S.status.user;
   const kk = S.status.ai;
@@ -2492,16 +2630,143 @@ async function drawSettings() {
     }
     if (tab === "ai") {
       const k = S.ai = await api("/api/ai");
-      body.innerHTML = `<section class="set-sec"><h2>AI</h2><p class="help">PeakCut uses an AI model to pick the moments worth clipping and to write hooks, titles and captions. Use your own key from any of these services. You pay that service directly. Without a key, clips are picked by loudness.</p>
+      const gDash = await api("/api/gemini/dashboard").catch(() => ({total_keys:0, keys:[], monitor:{enabled:true, interval_min:10}, history:[]}));
+      
+      const mon = gDash.monitor || {enabled: true, interval_min: 10};
+      const keys = gDash.keys || [];
+      const history = gDash.history || [];
+
+      body.innerHTML = `<section class="set-sec">
+        <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px">
+          <div>
+            <h2>Gemini API Key Manager & Multi-Credential Vault</h2>
+            <p class="help" style="margin-bottom:0">Secure Windows DPAPI-encrypted credential management. Supports up to 5 keys, project-level quota grouping, automatic failover, and periodic health checks.</p>
+          </div>
+          <div class="row" style="gap:8px">
+            <button class="btn sm" data-act="geminitestall">${ic("check")}Test All Keys</button>
+            ${keys.length < 5 ? `<button class="btn sm primary" data-act="geminiadddlg">${ic("plus")}Add API Key (${keys.length}/5)</button>` : `<span class="pill warn">Max 5 Keys Reached</span>`}
+          </div>
+        </div>
+
+        <div class="row" style="gap:10px;margin-top:16px;flex-wrap:wrap">
+          <div class="pill ${gDash.connected_keys > 0 ? "ok" : "warn"}"><b>${gDash.connected_keys}</b> / ${gDash.total_keys} Connected</div>
+          <div class="pill"><b>${gDash.projects_count || 1}</b> Google Cloud Projects</div>
+          <div class="pill ${mon.enabled ? "ok" : "dim"}">Health Monitor: <b>${mon.enabled ? `Every ${mon.interval_min}m` : "Disabled"}</b></div>
+          ${mon.last_check_at ? `<span class="sub" style="font-size:11px">Last checked: ${clock(mon.last_check_at)}</span>` : ""}
+        </div>
+
+        <div class="card" style="margin-top:14px;padding:14px;background:var(--glass-card);">
+          <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+            <label class="sw" style="margin:0">
+              <input type="checkbox" id="gmon_enabled" ${mon.enabled ? "checked" : ""} data-act="geminimonitortoggle">
+              <span>Automatic Background Health Monitor<small>Lightweight non-disruptive authenticated checks.</small></span>
+            </label>
+            <div class="row" style="gap:6px;align-items:center">
+              <span class="sub" style="font-size:12px">Check frequency:</span>
+              <button class="chip ${mon.interval_min === 5 ? "on" : ""}" data-act="geminimonitorint" data-v="5">5 minutes</button>
+              <button class="chip ${mon.interval_min === 10 ? "on" : ""}" data-act="geminimonitorint" data-v="10">10 minutes</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="key-grid">
+          ${keys.map(item => {
+            const isPrim = item.priority === "primary";
+            const stCls = item.status === "Connected" ? "ok" : item.status === "Checking" ? "warn" : item.status === "Quota Exhausted" ? "bad" : "dim";
+            return `<div class="key-card ${isPrim ? "primary-active" : ""}" data-kid="${item.id}">
+              <div class="key-card-head">
+                <div>
+                  <div class="row" style="gap:6px;align-items:center">
+                    <b style="font-size:14px">${esc(item.name)}</b>
+                    <span class="pill ${isPrim ? "brand" : ""}" style="font-size:10px">${isPrim ? "PRIMARY" : "BACKUP"}</span>
+                  </div>
+                  <span class="sub" style="font-size:11px">Project: <b>${esc(item.project_id || "Unknown")}</b></span>
+                </div>
+                <label class="sw" style="margin:0" title="Enable or disable key">
+                  <input type="checkbox" ${item.enabled ? "checked" : ""} data-act="geminitogglekey" data-kid="${item.id}">
+                  <span></span>
+                </label>
+              </div>
+
+              <div>
+                <span class="key-masked">${esc(item.masked_key)}</span>
+              </div>
+
+              <div class="key-pills">
+                <span class="pill ${stCls}">● ${esc(item.status)}</span>
+                <span class="pill" style="font-size:11px">${esc(item.model || "gemini-3.5-flash")}</span>
+              </div>
+
+              ${item.last_error ? `<div class="err" style="font-size:11px;margin:4px 0">${esc(item.last_error)}</div>` : ""}
+
+              <div class="sub" style="font-size:11px;margin-top:6px">
+                ${item.last_success_at ? `Verified: ${clock(item.last_success_at)}` : "Not verified yet"}
+                ${item.last_generation_at ? ` · Last used: ${clock(item.last_generation_at)}` : ""}
+              </div>
+
+              <div class="key-actions">
+                <button class="btn sm" data-act="geminitestone" data-kid="${item.id}" title="Run health check">${ic("check")}Test</button>
+                ${isPrim ? "" : `<button class="btn sm primary" data-act="geminimakeprimary" data-kid="${item.id}">Make Primary</button>`}
+                <button class="btn sm ghost" data-act="geminieditdlg" data-kid="${item.id}">${ic("pencil") || "Edit"}</button>
+                <button class="btn sm ghost" data-act="geminidelkey" data-kid="${item.id}" style="color:var(--bad)">${ic("trash")}</button>
+              </div>
+            </div>`;
+          }).join("")}
+        </div>
+
+        ${history.length ? `
+          <div style="margin-top:26px">
+            <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+              <h3>Recent Gemini Request Routing & Failover History</h3>
+              <span class="sub" style="font-size:11px">Last 15 operations</span>
+            </div>
+            <div style="overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--glass-card)">
+              <table style="width:100%;border-collapse:collapse;font-size:12px;text-align:left">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--line);background:var(--muted)">
+                    <th style="padding:8px 12px">Time</th>
+                    <th style="padding:8px 12px">Feature</th>
+                    <th style="padding:8px 12px">Key ID</th>
+                    <th style="padding:8px 12px">Project</th>
+                    <th style="padding:8px 12px">Model</th>
+                    <th style="padding:8px 12px">Status</th>
+                    <th style="padding:8px 12px">Latency</th>
+                    <th style="padding:8px 12px">Routing</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${history.map(h => `
+                    <tr style="border-bottom:1px solid var(--line)">
+                      <td style="padding:7px 12px">${clock(h.timestamp)}</td>
+                      <td style="padding:7px 12px"><b>${esc(h.feature)}</b></td>
+                      <td style="padding:7px 12px"><code>${esc(h.key_id)}</code></td>
+                      <td style="padding:7px 12px">${esc(h.project_id)}</td>
+                      <td style="padding:7px 12px">${esc(h.model)}</td>
+                      <td style="padding:7px 12px"><span class="pill ${h.status === 200 ? "ok" : "bad"}">${h.status || "ERR"}</span></td>
+                      <td style="padding:7px 12px">${h.duration_ms}ms</td>
+                      <td style="padding:7px 12px">${h.failover ? `<span class="pill warn">Failover</span>` : "Primary"}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : ""}
+
+        <div style="margin-top:32px;padding-top:20px;border-top:1px solid var(--line)">
+          <h3>Alternate / Legacy AI Providers</h3>
+          <p class="help">Configure OpenAI, Grok, Anthropic, or Ollama local inference.</p>
           <div class="ai-state">${k.ready ? `<span class="pill ok">${ic("check")}Ready</span><span class="sub">${esc(k.label)} · ${esc(k.models[0] || "")}</span>` : `<span class="pill warn">Not set up</span><span class="sub">Choose a service, paste your key and pick a model.</span>`}</div>
-          <div class="ai-form">
+          <div class="ai-form" style="margin-top:12px">
             <label class="f">AI service<select id="ai_provider">${k.providers.map(x => `<option value="${esc(x.id)}" ${x.id === k.provider ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</select></label>
             <label class="f">Key<input id="ai_key" type="password" autocomplete="off" spellcheck="false"><span class="hint" id="ai_keyhint"></span></label>
             <label class="f" id="ai_basewrap">Address<input id="ai_base" value="${esc(k.base_url || "")}" spellcheck="false"><span class="hint">Where the service answers. Only needed for a custom service.</span></label>
             <label class="f">Model<span class="with"><input id="ai_model" list="ai_models" value="${esc(k.models.join(", "))}" spellcheck="false"><button class="btn" type="button" data-act="aimodels">Find models</button></span>
               <datalist id="ai_models"></datalist><span class="hint">A fast, inexpensive model is the right choice. Add a second one after a comma to fall back on.</span></label>
           </div>
-          <div class="row" style="margin-top:20px"><button class="btn primary" data-act="aisave">Save and test</button>${k.ready ? `<button class="btn" data-act="aitest">Test again</button>` : ""}</div></section>`;
+          <div class="row" style="margin-top:16px"><button class="btn primary" data-act="aisave">Save and test</button>${k.ready ? `<button class="btn" data-act="aitest">Test again</button>` : ""}</div>
+        </div>
+      </section>`;
       aiHints();
     }
     if (tab === "speech") {
@@ -2758,6 +3023,45 @@ function drawClipDlg(full) {
             </div>
           </div>
         </div>
+        <div class="card" style="margin-top:14px;padding:14px;background:var(--glass-card);">
+          <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <div>
+              <h3 style="margin:0;display:flex;align-items:center;gap:6px">${ic("sparkles")} AI Publishing Captions</h3>
+              <span class="sub" style="font-size:11px">5 to 10 distinct viral styles for Instagram Reels & YouTube Shorts</span>
+            </div>
+            <div class="row" style="gap:6px">
+              <button class="btn sm" type="button" data-act="copyallcaptions" title="Copy all captions to clipboard">${ic("copy")}Copy All</button>
+              <button class="btn sm primary" type="button" data-act="gensocialcaptions">${ic("sparkles")}Generate</button>
+            </div>
+          </div>
+          <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+            <label class="f" style="margin:0;flex:1 1 120px;font-size:11px">Platform
+              <select id="soc_platform" style="height:32px;padding:0 8px;font-size:12px">
+                <option value="reels">Instagram Reels</option>
+                <option value="shorts">YouTube Shorts</option>
+              </select>
+            </label>
+            <label class="f" style="margin:0;flex:1 1 120px;font-size:11px">Language & Script
+              <select id="soc_lang" style="height:32px;padding:0 8px;font-size:12px">
+                <option value="hinglish">Hinglish (Roman script)</option>
+                <option value="en">English (Latin script)</option>
+                <option value="hi">Hindi (Devanagari)</option>
+                <option value="mr">Marathi</option>
+              </select>
+            </label>
+            <label class="f" style="margin:0;flex:0 0 70px;font-size:11px">Count
+              <select id="soc_count" style="height:32px;padding:0 8px;font-size:12px">
+                <option value="5">5</option>
+                <option value="7" selected>7</option>
+                <option value="10">10</option>
+              </select>
+            </label>
+          </div>
+          <div id="socialCaptionsBox" class="cap-grid">
+            ${renderSocialCaptionsList(c.social_captions?.captions || [])}
+          </div>
+        </div>
+
         <div class="row" style="justify-content:space-between;align-items:center"><h3>Post text</h3>
           <button class="btn sm" data-act="writetext">Write again with AI</button></div>
         <label class="f">Title<input data-f="title" value="${esc(c.title)}"></label>
@@ -2781,6 +3085,51 @@ function postText() {   // the post text as it is in the clip editor right now
   const v = k => $(`#clipdlg [data-f="${k}"]`).value;
   return {title: v("title"), description: v("description"), hashtags: v("hashtags").split(/\s+/).map(h => h.replace(/^#+/, "")).filter(Boolean)};
 }
+
+function renderSocialCaptionsList(list) {
+  if (!list || !list.length) {
+    return `<div class="empty" style="padding:16px;font-size:12px"><p>Click <b>Generate</b> to produce 5 to 10 tailored publishing captions across 10 distinct viral styles.</p></div>`;
+  }
+  return list.map((item, idx) => {
+    const isSel = item.selected;
+    const isFav = item.favorite;
+    return `<div class="cap-card ${isSel ? "selected" : ""}" data-capid="${item.id}" data-capidx="${idx}">
+      <div class="cap-head-row">
+        <div class="row" style="gap:6px;align-items:center">
+          <span class="pill brand" style="font-size:11px">#${idx+1} ${esc(item.style)}</span>
+          <span class="sub" style="font-size:11px">${esc(item.angle)}</span>
+        </div>
+        <div class="row" style="gap:4px">
+          <button class="btn sm icon ghost" type="button" data-act="favcaption" data-capid="${item.id}" title="${isFav ? "Favorited" : "Favorite"}" style="color:${isFav ? "var(--brand)" : "var(--faint)"}">★</button>
+        </div>
+      </div>
+      <textarea class="cap-text-box" data-capinput="${item.id}">${esc(item.main_caption)}</textarea>
+      ${item.hashtags && item.hashtags.length ? `
+        <div class="cap-tags-row">
+          ${item.hashtags.map(t => `<span class="cap-tag">#${esc(t)}</span>`).join("")}
+        </div>
+      ` : ""}
+      <div class="cap-foot-row">
+        <span class="sub" style="font-size:11px">${item.cta ? `CTA: <i>${esc(item.cta)}</i>` : ""}</span>
+        <div class="row" style="gap:6px">
+          <button class="btn sm icon ghost" type="button" data-act="copyonecaption" data-capid="${item.id}" title="Copy this caption">${ic("copy")}Copy</button>
+          <button class="btn sm ${isSel ? "primary" : ""}" type="button" data-act="selectcaption" data-capid="${item.id}">${isSel ? `${ic("check")}Selected Final` : "Select as Final"}</button>
+        </div>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function applyTheme(t) {
+  S.theme = t;
+  document.documentElement.setAttribute("data-theme", t);
+  try { localStorage.setItem("peakcut_theme", t); } catch {}
+  drawShell();
+}
+try {
+  const savedT = localStorage.getItem("peakcut_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  applyTheme(savedT);
+} catch {}
 $("#clipdlg").addEventListener("close", () => { $("#clipdlg").innerHTML = ""; D.jid = null; });
 $("#clipdlg").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
@@ -2901,6 +3250,229 @@ document.addEventListener("click", async e => {
         if (ok) toast(`Saved. ${ok.model} answered, so the AI is ready.`, "ok");
         else toast(`Saved, but the test failed. ${why}`, "bad");
       } finally { b.disabled = false; }
+      return;
+    }
+    if (a === "toggletheme") {
+      const nextTheme = S.theme === "dark" ? "light" : "dark";
+      applyTheme(nextTheme);
+      toast(nextTheme === "dark" ? "Dark Mode enabled" : "Light Mode enabled", "ok");
+      return;
+    }
+    if (a === "geminiadddlg" || a === "geminieditdlg") {
+      const dlg = $("#geminidlg");
+      let item = {name: "", masked_key: "", priority: "backup", project_id: "", model: "gemini-3.5-flash", enabled: true};
+      const kid = d.kid || "";
+      if (kid) {
+        const gDash = await api("/api/gemini/dashboard").catch(() => ({keys:[]}));
+        item = (gDash.keys || []).find(k => k.id === kid) || item;
+      }
+      dlg.innerHTML = `<form method="dialog" class="dlg" style="max-width:480px">
+        <h2>${kid ? "Edit Gemini API Key" : "Add Gemini API Key"}</h2>
+        <p class="help">Protected with Windows DPAPI encryption. Never exposed in API responses or plaintext storage.</p>
+        <div class="fields" style="margin-top:14px">
+          <label class="f">Display Name
+            <input id="gkey_name" placeholder="e.g. Primary Work Key" value="${esc(item.name)}">
+          </label>
+          <label class="f">Gemini API Key
+            <div style="position:relative;display:flex;align-items:center">
+              <input id="gkey_val" type="password" placeholder="${kid ? 'Leave empty to keep existing key' : 'Paste API Key (AIzaSy...)'}" autocomplete="off" spellcheck="false" style="padding-right:40px">
+              <button type="button" class="btn sm icon ghost" id="gkey_toggle_vis" style="position:absolute;right:4px;width:32px;height:32px;" title="Toggle visibility">${ic("eye")}</button>
+            </div>
+            <span class="hint">Full key is masked once saved. Visibility toggle works only while typing.</span>
+          </label>
+          <div class="two">
+            <label class="f">Priority
+              <select id="gkey_priority">
+                <option value="primary" ${item.priority === "primary" ? "selected" : ""}>Primary Key</option>
+                <option value="backup" ${item.priority === "backup" ? "selected" : ""}>Backup Key</option>
+              </select>
+            </label>
+            <label class="f">Model
+              <select id="gkey_model">
+                <option value="gemini-3.5-flash" ${item.model === "gemini-3.5-flash" ? "selected" : ""}>gemini-3.5-flash (Fast)</option>
+                <option value="gemini-3.5-flash-lite" ${item.model === "gemini-3.5-flash-lite" ? "selected" : ""}>gemini-3.5-flash-lite</option>
+                <option value="gemini-3.8-flash" ${item.model === "gemini-3.8-flash" ? "selected" : ""}>gemini-3.8-flash (Latest)</option>
+              </select>
+            </label>
+          </div>
+          <label class="f">Google Cloud Project ID (Optional)
+            <input id="gkey_project" placeholder="e.g. my-project-12345 or leave blank for auto" value="${esc(item.project_id && item.project_id !== 'Unknown' ? item.project_id : '')}">
+            <span class="hint">Keys from the same project share quotas.</span>
+          </label>
+        </div>
+        <div class="dlg-foot" style="margin-top:20px">
+          <button class="btn" type="button" data-act="closegeminidlg">Cancel</button>
+          <button class="btn primary" type="button" data-act="savegeminikey" data-kid="${kid}">Save Credential</button>
+        </div>
+      </form>`;
+      $("#gkey_toggle_vis")?.addEventListener("click", () => {
+        const inp = $("#gkey_val");
+        inp.type = inp.type === "password" ? "text" : "password";
+      });
+      dlg.showModal();
+      return;
+    }
+    if (a === "closegeminidlg") return $("#geminidlg")?.close();
+    if (a === "savegeminikey") {
+      const kid = d.kid;
+      const name = $("#gkey_name")?.value.trim();
+      const raw_key = $("#gkey_val")?.value.trim();
+      const priority = $("#gkey_priority")?.value;
+      const model = $("#gkey_model")?.value;
+      const project_id = $("#gkey_project")?.value.trim();
+
+      if (!kid && !raw_key) return toast("Please enter an API key", "bad");
+      b.disabled = true;
+      try {
+        if (kid) {
+          await send(`/api/gemini/keys/${kid}`, {name, priority, model, project_id, key: raw_key || undefined}, "PUT");
+          toast("Key credential updated", "ok");
+        } else {
+          await send("/api/gemini/keys", {name, priority, model, project_id, key: raw_key}, "POST");
+          toast("New key added and verified", "ok");
+        }
+        $("#geminidlg")?.close();
+        await drawSettings();
+      } catch (err) {
+        toast(err.message, "bad");
+      } finally { b.disabled = false; }
+      return;
+    }
+    if (a === "geminitestone") {
+      b.disabled = true;
+      toast("Testing key connection...");
+      try {
+        const res = await send(`/api/gemini/keys/${d.kid}/test`, {});
+        if (res.result?.status === "Connected") toast(`Key connected successfully! (Project: ${res.result.project_id || 'AI Studio'})`, "ok");
+        else toast(`Key status: ${res.result?.status} - ${res.result?.error || ''}`, "warn");
+        await drawSettings();
+      } catch (err) { toast(err.message, "bad"); }
+      finally { b.disabled = false; }
+      return;
+    }
+    if (a === "geminitestall") {
+      b.disabled = true;
+      toast("Testing all configured keys...");
+      try {
+        const res = await send("/api/gemini/keys/test-all", {});
+        toast(`Tested ${res.results?.length || 0} keys.`, "ok");
+        await drawSettings();
+      } catch (err) { toast(err.message, "bad"); }
+      finally { b.disabled = false; }
+      return;
+    }
+    if (a === "geminimakeprimary") {
+      b.disabled = true;
+      try {
+        await send(`/api/gemini/keys/${d.kid}/primary`, {});
+        toast("Primary key updated.", "ok");
+        await drawSettings();
+      } catch (err) { toast(err.message, "bad"); }
+      finally { b.disabled = false; }
+      return;
+    }
+    if (a === "geminitogglekey") {
+      try {
+        await send(`/api/gemini/keys/${d.kid}`, {enabled: b.checked}, "PUT");
+        toast(b.checked ? "Key enabled" : "Key disabled", "ok");
+      } catch (err) { toast(err.message, "bad"); b.checked = !b.checked; }
+      return;
+    }
+    if (a === "geminidelkey") {
+      if (!await ask("Remove this API key?", "The stored credential will be securely deleted from Windows DPAPI storage.", "Remove Key", true)) return;
+      b.disabled = true;
+      try {
+        await send(`/api/gemini/keys/${d.kid}`, {}, "DELETE");
+        toast("Key removed", "ok");
+        await drawSettings();
+      } catch (err) { toast(err.message, "bad"); }
+      finally { b.disabled = false; }
+      return;
+    }
+    if (a === "geminimonitortoggle") {
+      try {
+        await send("/api/gemini/monitor", {enabled: b.checked}, "POST");
+        toast(b.checked ? "Health monitor active" : "Health monitor paused", "ok");
+      } catch (err) { toast(err.message, "bad"); b.checked = !b.checked; }
+      return;
+    }
+    if (a === "geminimonitorint") {
+      try {
+        await send("/api/gemini/monitor", {interval_min: Number(d.v)}, "POST");
+        toast(`Check frequency set to ${d.v} minutes`, "ok");
+        await drawSettings();
+      } catch (err) { toast(err.message, "bad"); }
+      return;
+    }
+    if (a === "gensocialcaptions") {
+      b.disabled = true;
+      const was = b.textContent;
+      b.textContent = "Generating…";
+      try {
+        const j = jobOf(D.jid), c = j?.clips.find(x => x.id === D.cid);
+        const platform = $("#soc_platform")?.value || "reels";
+        const language = $("#soc_lang")?.value || j?.language || "hinglish";
+        const count = $("#soc_count")?.value || 7;
+        const res = await send(`/api/jobs/${D.jid}/clips/${D.cid}/social-captions`, {platform, language, count});
+        if (res.ok && res.data) {
+          c.social_captions = res.data;
+          const box = $("#socialCaptionsBox");
+          if (box) box.innerHTML = renderSocialCaptionsList(res.data.captions || []);
+          toast(`Generated ${res.data.count || 7} viral publishing captions!`, "ok");
+        }
+      } catch (err) {
+        toast("Could not generate captions: " + err.message, "bad");
+      } finally {
+        b.disabled = false;
+        b.textContent = was;
+      }
+      return;
+    }
+    if (a === "selectcaption") {
+      const j = jobOf(D.jid), c = j?.clips.find(x => x.id === D.cid);
+      const caps = c?.social_captions?.captions || [];
+      const chosen = caps.find(x => x.id === d.capid);
+      if (chosen) {
+        caps.forEach(x => { x.selected = (x.id === d.capid); });
+        const descInp = $(`#clipdlg [data-f="description"]`);
+        const tagsInp = $(`#clipdlg [data-f="hashtags"]`);
+        if (descInp) descInp.value = chosen.main_caption;
+        if (tagsInp && chosen.hashtags) tagsInp.value = chosen.hashtags.join(" ");
+        const box = $("#socialCaptionsBox");
+        if (box) box.innerHTML = renderSocialCaptionsList(caps);
+        await send(`/api/jobs/${D.jid}/clips/${D.cid}/social-captions`, {captions_data: c.social_captions}, "PUT");
+        toast("Selected as final publishing caption!", "ok");
+      }
+      return;
+    }
+    if (a === "favcaption") {
+      const j = jobOf(D.jid), c = j?.clips.find(x => x.id === D.cid);
+      const caps = c?.social_captions?.captions || [];
+      const item = caps.find(x => x.id === d.capid);
+      if (item) {
+        item.favorite = !item.favorite;
+        const box = $("#socialCaptionsBox");
+        if (box) box.innerHTML = renderSocialCaptionsList(caps);
+        await send(`/api/jobs/${D.jid}/clips/${D.cid}/social-captions`, {captions_data: c.social_captions}, "PUT");
+      }
+      return;
+    }
+    if (a === "copyonecaption") {
+      const txt = $(`[data-capinput="${d.capid}"]`)?.value;
+      if (txt) {
+        await navigator.clipboard.writeText(txt);
+        toast("Caption copied to clipboard!", "ok");
+      }
+      return;
+    }
+    if (a === "copyallcaptions") {
+      const j = jobOf(D.jid), c = j?.clips.find(x => x.id === D.cid);
+      const caps = c?.social_captions?.captions || [];
+      if (caps.length) {
+        const full = caps.map((c, i) => `=== [${c.style}] ===\n${c.main_caption}\n${(c.hashtags || []).map(t => '#' + t).join(' ')}`).join("\n\n");
+        await navigator.clipboard.writeText(full);
+        toast("All captions copied!", "ok");
+      }
       return;
     }
     if (a === "speechget" || a === "speechdel" || a === "speechverify" || a === "speechrepair") {

@@ -16,6 +16,7 @@ import json
 import os
 import re
 import threading
+import time
 
 import httpx
 
@@ -79,6 +80,15 @@ def models() -> list:
 
 
 def key() -> str:
+    if provider() == "gemini":
+        try:
+            from . import gemini_store
+            vault = gemini_store.get_vault()
+            eligible = vault.get_eligible_keys()
+            if eligible:
+                return eligible[0][1]
+        except Exception:
+            pass
     return current()["key"]
 
 
@@ -403,25 +413,106 @@ def _gem(model: str) -> str:
 
 
 def _gemini(model, prompt, schema, timeout=None):
-    url = f"{base_url()}/{_gem(model)}:generateContent"
-    headers = {"x-goog-api-key": key()}
-    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json", "responseSchema": schema}}
-    r = httpx.post(url, json=body, headers=headers, timeout=timeout or 120)
-    used_plain = False
-    if r.status_code in (400, 422) and "api key" not in r.text.lower() and "api_key" not in r.text.lower():
-        # Models like Gemma in the Gemini list support generateContent without responseSchema.
-        plain = {"contents": [{"role": "user", "parts": [{"text": _wrapped(prompt, schema)}]}]}
-        r = httpx.post(url, json=plain, headers=headers, timeout=timeout or 120)
-        used_plain = True
-    if r.status_code != 200:
-        _fail(r, model)
-    data = r.json()
-    text = "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
-    u = data.get("usageMetadata", {})
-    sent = int(u.get("promptTokenCount") or 0)
-    parsed = _parse(text) if used_plain else json.loads(text)
-    return parsed, sent, max(0, int(u.get("totalTokenCount") or 0) - sent)   # the answer, and any thinking billed with it
+    from . import gemini_store
+    vault = gemini_store.get_vault()
+    eligible = vault.get_eligible_keys()
+    if not eligible:
+        raw_k = key()
+        eligible = [("legacy", raw_k, {"project_id": "Unknown", "model": model})]
+
+    exhausted_projects = set()
+    last_err = None
+    attempt = 0
+
+    for kid, raw_k, meta in eligible:
+        proj_id = meta.get("project_id", "Unknown")
+        if proj_id != "Unknown" and proj_id in exhausted_projects:
+            continue
+
+        url = f"{base_url()}/{_gem(model)}:generateContent"
+        headers = {"x-goog-api-key": raw_k}
+        body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json", "responseSchema": schema}}
+        t0 = time.time()
+        try:
+            r = httpx.post(url, json=body, headers=headers, timeout=timeout or 120)
+            used_plain = False
+            if r.status_code in (400, 422) and "api key" not in r.text.lower() and "api_key" not in r.text.lower():
+                plain = {"contents": [{"role": "user", "parts": [{"text": _wrapped(prompt, schema)}]}]}
+                r = httpx.post(url, json=plain, headers=headers, timeout=timeout or 120)
+                used_plain = True
+
+            duration_ms = int((time.time() - t0) * 1000)
+
+            if r.status_code == 200:
+                vault.mark_key_generation_success(kid)
+                vault.log_request(
+                    feature="generation",
+                    kid=kid,
+                    project_id=proj_id,
+                    model=model,
+                    status_code=200,
+                    error_category=None,
+                    duration_ms=duration_ms,
+                    retries=attempt,
+                    failover=(attempt > 0),
+                )
+                data = r.json()
+                text = "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
+                u = data.get("usageMetadata", {})
+                sent = int(u.get("promptTokenCount") or 0)
+                parsed = _parse(text) if used_plain else json.loads(text)
+                return parsed, sent, max(0, int(u.get("totalTokenCount") or 0) - sent)
+
+            # Error handling & classification
+            status = r.status_code
+            err_cat = "Server Error"
+            if status == 429:
+                err_cat = "Quota Exhausted"
+                vault.mark_key_quota_exhausted(kid, r.text)
+                if proj_id != "Unknown":
+                    exhausted_projects.add(proj_id)
+            elif status in (401, 403):
+                err_cat = "Auth Failure" if status == 401 else "Permission Denied"
+                vault.mark_key_error(kid, "Authentication Failed" if status == 401 else "Permission Denied", r.text)
+            elif status in (500, 502, 503, 504):
+                err_cat = "Service Overload"
+                vault.mark_key_error(kid, "Temporarily Unavailable", r.text)
+
+            vault.log_request(
+                feature="generation",
+                kid=kid,
+                project_id=proj_id,
+                model=model,
+                status_code=status,
+                error_category=err_cat,
+                duration_ms=duration_ms,
+                retries=attempt,
+                failover=(attempt > 0),
+            )
+            attempt += 1
+            last_err = AIError(f"HTTP {status} {r.text[:200]}", wait=asked_wait(r) if status in (429, 503) else None)
+
+        except Exception as e:
+            duration_ms = int((time.time() - t0) * 1000)
+            vault.mark_key_error(kid, "Network Error", str(e))
+            vault.log_request(
+                feature="generation",
+                kid=kid,
+                project_id=proj_id,
+                model=model,
+                status_code=0,
+                error_category="Network Timeout",
+                duration_ms=duration_ms,
+                retries=attempt,
+                failover=(attempt > 0),
+            )
+            attempt += 1
+            last_err = e
+
+    if last_err:
+        raise last_err
+    raise AIError("No eligible Gemini API keys available.")
 
 
 def _openai_body(r):

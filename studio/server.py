@@ -1466,6 +1466,130 @@ def ai_test(request: Request):
         raise HTTPException(502, ai.explain(e) or "The AI did not answer: " + _ai_error(e))
 
 
+# ---------------------------------------------------------------- Gemini Multi-Key Vault & Health Monitor (Parts 2-6)
+@app.get("/api/gemini/keys")
+def gemini_keys_list(request: Request):
+    _admin(request)
+    from . import gemini_store
+    return {"keys": gemini_store.get_vault().list_keys()}
+
+
+@app.post("/api/gemini/keys")
+def gemini_keys_add(request: Request, body: dict = Body(...)):
+    _admin(request)
+    from . import gemini_store
+    try:
+        k = gemini_store.get_vault().add_key(
+            name=body.get("name", ""),
+            raw_key=body.get("key", ""),
+            priority=body.get("priority", "backup"),
+            project_id=body.get("project_id", ""),
+            model=body.get("model", "gemini-3.5-flash"),
+            enabled=body.get("enabled", True),
+        )
+        ctx.bump()
+        return {"ok": True, "key": k}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.put("/api/gemini/keys/{kid}")
+def gemini_keys_update(kid: str, request: Request, body: dict = Body(...)):
+    _admin(request)
+    from . import gemini_store
+    try:
+        k = gemini_store.get_vault().update_key(
+            kid=kid,
+            name=body.get("name"),
+            priority=body.get("priority"),
+            enabled=body.get("enabled"),
+            project_id=body.get("project_id"),
+            model=body.get("model"),
+            raw_key=body.get("key"),
+        )
+        ctx.bump()
+        return {"ok": True, "key": k}
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/gemini/keys/{kid}")
+def gemini_keys_delete(kid: str, request: Request):
+    _admin(request)
+    from . import gemini_store
+    try:
+        gemini_store.get_vault().delete_key(kid)
+        ctx.bump()
+        return {"ok": True}
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+
+
+@app.api_route("/api/gemini/keys/{kid}/test", methods=["GET", "POST"])
+def gemini_keys_test_one(kid: str, request: Request):
+    _admin(request)
+    from . import gemini_store
+    try:
+        res = gemini_store.get_vault().test_key(kid)
+        return {"ok": True, "result": res}
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+
+
+@app.api_route("/api/gemini/keys/test-all", methods=["GET", "POST"])
+def gemini_keys_test_all(request: Request):
+    _admin(request)
+    from . import gemini_store
+    results = gemini_store.get_vault().test_all_keys()
+    return {"ok": True, "results": results}
+
+
+@app.api_route("/api/gemini/keys/{kid}/primary", methods=["GET", "POST"])
+def gemini_keys_set_primary(kid: str, request: Request):
+    _admin(request)
+    from . import gemini_store
+    try:
+        gemini_store.get_vault().set_primary(kid)
+        ctx.bump()
+        return {"ok": True}
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+
+
+@app.get("/api/gemini/monitor")
+def gemini_monitor_get(request: Request):
+    _admin(request)
+    from . import gemini_store
+    return gemini_store.get_vault().get_monitor_config()
+
+
+@app.post("/api/gemini/monitor")
+def gemini_monitor_set(request: Request, body: dict = Body(...)):
+    _admin(request)
+    from . import gemini_store
+    cfg = gemini_store.get_vault().set_monitor_config(
+        enabled=body.get("enabled", True),
+        interval_min=body.get("interval_min", 10),
+    )
+    return {"ok": True, "monitor": cfg}
+
+
+@app.get("/api/gemini/history")
+def gemini_history_get(request: Request):
+    _admin(request)
+    from . import gemini_store
+    return {"history": gemini_store.get_vault().get_history()}
+
+
+@app.get("/api/gemini/dashboard")
+def gemini_dashboard_get(request: Request):
+    _admin(request)
+    from . import gemini_store
+    return gemini_store.get_vault().get_dashboard_summary()
+
+
 # ---------------------------------------------------------------- speech models, one per spoken language
 # Only the owner (or an admin, when accounts are on) can download or delete them: they are shared by everyone here.
 def _speech_lang(lang: str) -> str:
@@ -1957,6 +2081,70 @@ def update_clip_title_overlay(jid: str, cid: str, body: dict = Body(...)):
     jobs.save(job)
     ctx.bump()
     return {"ok": True, "title_overlay": overlay}
+
+
+# ---------------------------------------------------------------- AI Publishing Captions (Part 7)
+@app.get("/api/jobs/{jid}/clips/{cid}/social-captions")
+def get_clip_social_captions_endpoint(jid: str, cid: str):
+    job = _job_or_404(jid)
+    clip = next((c for c in job.get("clips", []) if c["id"] == cid), None)
+    if not clip:
+        raise HTTPException(404, "Clip not found")
+    captions = jobs.get_clip_social_captions(job, clip)
+    return {"ok": True, "captions": captions}
+
+
+@app.post("/api/jobs/{jid}/clips/{cid}/social-captions")
+def generate_clip_social_captions_endpoint(jid: str, cid: str, body: dict = Body(default={})):
+    job = _job_or_404(jid)
+    clip = next((c for c in job.get("clips", []) if c["id"] == cid), None)
+    if not clip:
+        raise HTTPException(404, "Clip not found")
+
+    words = []
+    if (Path(job["dir"]) / "words.json").is_file():
+        try:
+            all_w = json.loads((Path(job["dir"]) / "words.json").read_text(encoding="utf-8"))
+            words = [w for w in all_w if clip["start"] - 0.2 <= w["s"] <= clip["end"] + 0.2]
+        except Exception:
+            pass
+    if clip.get("custom_words"):
+        words = clip["custom_words"]
+
+    clip_text = " ".join(w.get("w", "") for w in words)
+    hook_words = [w.get("w", "") for w in words if w.get("s", 0) <= clip["start"] + 8.0]
+    hook_text = " ".join(hook_words) if hook_words else clip.get("hook", "") or clip_text[:120]
+
+    count = int(body.get("count") or 7)
+    platform = body.get("platform") or "reels"
+    lang = body.get("language") or job.get("language") or "hinglish"
+    tone = body.get("tone") or "natural"
+
+    data = brain.generate_social_publishing_captions(
+        transcript=clip_text,
+        title=clip.get("title", ""),
+        hook=hook_text,
+        platform=platform,
+        language=lang,
+        count=count,
+        tone=tone,
+    )
+    jobs.save_clip_social_captions(job, clip, data)
+    ctx.bump()
+    return {"ok": True, "data": data}
+
+
+@app.put("/api/jobs/{jid}/clips/{cid}/social-captions")
+def save_clip_social_captions_endpoint(jid: str, cid: str, body: dict = Body(...)):
+    job = _job_or_404(jid)
+    clip = next((c for c in job.get("clips", []) if c["id"] == cid), None)
+    if not clip:
+        raise HTTPException(404, "Clip not found")
+
+    captions_data = body.get("captions_data") or body
+    jobs.save_clip_social_captions(job, clip, captions_data)
+    ctx.bump()
+    return {"ok": True, "captions": captions_data}
 
 
 @app.post("/api/transcription/benchmark")
