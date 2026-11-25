@@ -1477,12 +1477,12 @@ def ai_test(request: Request):
         raise HTTPException(502, ai.explain(e) or "The AI did not answer: " + _ai_error(e))
 
 
-# ---------------------------------------------------------------- Gemini Multi-Key Vault & Health Monitor (Parts 2-6)
+# ---------------------------------------------------------------- Gemini Multi-Key Vault & Health Monitor (Unlimited)
 @app.get("/api/gemini/keys")
-def gemini_keys_list(request: Request):
+def gemini_keys_list(request: Request, search: str = "", status: str = "", page: int = 1, per_page: int = 0):
     _admin(request)
     from . import gemini_store
-    return {"keys": gemini_store.get_vault().list_keys()}
+    return gemini_store.get_vault().list_keys(search=search, status_filter=status, page=page, per_page=per_page)
 
 
 @app.post("/api/gemini/keys")
@@ -1504,6 +1504,44 @@ def gemini_keys_add(request: Request, body: dict = Body(...)):
         raise HTTPException(400, str(e))
 
 
+@app.post("/api/gemini/keys/bulk-import")
+def gemini_keys_bulk_import(request: Request, body: dict = Body(...)):
+    _admin(request)
+    from . import gemini_store
+    text = body.get("text", "")
+    model = body.get("model", "gemini-3.5-flash")
+    project_id = body.get("project_id", "")
+    auto_test = body.get("auto_test", True)
+    res = gemini_store.get_vault().bulk_add_keys(
+        raw_text=text, default_model=model, project_id=project_id, auto_test=auto_test
+    )
+    ctx.bump()
+    return {"ok": True, **res}
+
+
+@app.post("/api/gemini/keys/bulk-delete")
+def gemini_keys_bulk_delete(request: Request, body: dict = Body(...)):
+    _admin(request)
+    from . import gemini_store
+    kids = body.get("kids", [])
+    if not isinstance(kids, list):
+        raise HTTPException(400, "kids must be a list of key IDs.")
+    count = gemini_store.get_vault().bulk_delete_keys(kids)
+    ctx.bump()
+    return {"ok": True, "deleted_count": count}
+
+
+@app.post("/api/gemini/keys/reorder")
+def gemini_keys_reorder(request: Request, body: dict = Body(...)):
+    _admin(request)
+    from . import gemini_store
+    order = body.get("order", [])
+    if isinstance(order, list):
+        gemini_store.get_vault().reorder_keys(order)
+        ctx.bump()
+    return {"ok": True}
+
+
 @app.put("/api/gemini/keys/{kid}")
 def gemini_keys_update(kid: str, request: Request, body: dict = Body(...)):
     _admin(request)
@@ -1517,6 +1555,7 @@ def gemini_keys_update(kid: str, request: Request, body: dict = Body(...)):
             project_id=body.get("project_id"),
             model=body.get("model"),
             raw_key=body.get("key"),
+            order=body.get("order"),
         )
         ctx.bump()
         return {"ok": True, "key": k}
@@ -1553,8 +1592,23 @@ def gemini_keys_test_one(kid: str, request: Request):
 def gemini_keys_test_all(request: Request):
     _admin(request)
     from . import gemini_store
-    results = gemini_store.get_vault().test_all_keys()
-    return {"ok": True, "results": results}
+    progress = gemini_store.get_vault().start_test_all_keys()
+    return {"ok": True, "progress": progress}
+
+
+@app.api_route("/api/gemini/keys/test-progress", methods=["GET"])
+def gemini_keys_test_progress(request: Request):
+    _admin(request)
+    from . import gemini_store
+    return {"ok": True, "progress": gemini_store.get_vault().get_test_progress()}
+
+
+@app.api_route("/api/gemini/keys/test-cancel", methods=["POST"])
+def gemini_keys_test_cancel(request: Request):
+    _admin(request)
+    from . import gemini_store
+    prog = gemini_store.get_vault().cancel_test_all()
+    return {"ok": True, "progress": prog}
 
 
 @app.api_route("/api/gemini/keys/{kid}/primary", methods=["GET", "POST"])
@@ -1581,8 +1635,12 @@ def gemini_monitor_set(request: Request, body: dict = Body(...)):
     _admin(request)
     from . import gemini_store
     cfg = gemini_store.get_vault().set_monitor_config(
-        enabled=body.get("enabled", True),
-        interval_min=body.get("interval_min", 10),
+        enabled=body.get("enabled"),
+        interval_min=body.get("interval_min"),
+        auto_select=body.get("auto_select"),
+        project_failover=body.get("project_failover"),
+        retry_policy=body.get("retry_policy"),
+        preferred_model=body.get("preferred_model"),
     )
     return {"ok": True, "monitor": cfg}
 

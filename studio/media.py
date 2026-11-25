@@ -101,12 +101,34 @@ def cookie_opts() -> dict:
     return {"cookiefile": str(config.YT_COOKIES)} if config.YT_COOKIES.is_file() else {}
 
 
+def _js_opts() -> dict:
+    """Provide JavaScript runtime and challenge solvers for modern YouTube bot/signature checks."""
+    import shutil
+    opts = {"remote_components": ["ejs:github"]}
+    node_bin = shutil.which("node") or shutil.which("deno")
+    if node_bin:
+        runtime_name = "node" if "node" in Path(node_bin).stem.lower() else "deno"
+        opts["js_runtimes"] = {runtime_name: {"path": str(node_bin)}}
+    return opts
+
+
 def _ydl(opts):
     import yt_dlp
     # a channel or playlist link is answered as "a list" straight away, never walked video by video
-    return yt_dlp.YoutubeDL({"noplaylist": True, "quiet": True, "no_warnings": True, "logger": _Quiet(),
-                             "extract_flat": "in_playlist", "playlistend": 1, "socket_timeout": 20,
-                             "concurrent_fragment_downloads": 4, **cookie_opts(), **opts})
+    base = {
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "logger": _Quiet(),
+        "extract_flat": "in_playlist",
+        "playlistend": 1,
+        "socket_timeout": 30,
+        "concurrent_fragment_downloads": 4,
+        **_js_opts(),
+        **cookie_opts(),
+        **opts,
+    }
+    return yt_dlp.YoutubeDL(base)
 
 
 def _video_format(height):

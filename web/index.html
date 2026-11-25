@@ -3570,55 +3570,141 @@ async function drawSettings() {
       const k = S.ai = await api("/api/ai");
       const gDash = await api("/api/gemini/dashboard").catch(() => ({total_keys:0, keys:[], monitor:{enabled:true, interval_min:10}, history:[]}));
       
-      const mon = gDash.monitor || {enabled: true, interval_min: 10};
+      const mon = gDash.monitor || {enabled: true, interval_min: 10, auto_select: true, project_failover: true, retry_policy: "balanced", preferred_model: "gemini-3.5-flash"};
       const keys = gDash.keys || [];
       const history = gDash.history || [];
+      const testProg = gDash.test_progress || {running: false};
+
+      window._gkeyState = window._gkeyState || {search: "", filter: "all", selected: new Set()};
+      const gs = window._gkeyState;
+
+      // Filtered keys
+      const filteredKeys = keys.filter(item => {
+        if (gs.search) {
+          const s = gs.search.toLowerCase();
+          const target = `${item.name||""} ${item.masked_key||""} ${item.project_id||""} ${item.project_name||""} ${item.model||""}`.toLowerCase();
+          if (!target.includes(s)) return false;
+        }
+        if (gs.filter && gs.filter !== "all") {
+          const st = (item.status || "").toLowerCase();
+          if (gs.filter === "active" && (!item.enabled || st !== "connected")) return false;
+          if (gs.filter === "working" && st !== "connected") return false;
+          if (gs.filter === "quota_exhausted" && st !== "quota exhausted") return false;
+          if (gs.filter === "rate_limited" && !st.includes("rate limit") && !st.includes("quota")) return false;
+          if (gs.filter === "invalid" && !st.includes("invalid") && !st.includes("auth") && !st.includes("failed")) return false;
+          if (gs.filter === "disabled" && item.enabled) return false;
+          if (gs.filter === "unknown" && !["not tested", "unknown", ""].includes(st)) return false;
+        }
+        return true;
+      });
 
       body.innerHTML = `<section class="set-sec">
         <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px">
           <div>
-            <h2>Gemini API Key Manager & Multi-Credential Vault</h2>
-            <p class="help" style="margin-bottom:0">Secure Windows DPAPI-encrypted credential management. Supports up to 5 keys, project-level quota grouping, automatic failover, and periodic health checks.</p>
+            <h2>Unlimited Gemini API Key Manager & Multi-Project Vault</h2>
+            <p class="help" style="margin-bottom:0">Enterprise Windows DPAPI-encrypted credential storage. Add unlimited API keys, paste bulk batches, organize by Google Cloud project, and automatically route requests with quota-aware failover.</p>
           </div>
-          <div class="row" style="gap:8px">
-            <button class="btn sm" data-act="geminitestall">${ic("check")}Test All Keys</button>
-            ${keys.length < 5 ? `<button class="btn sm primary" data-act="geminiadddlg">${ic("plus")}Add API Key (${keys.length}/5)</button>` : `<span class="pill warn">Max 5 Keys Reached</span>`}
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            ${testProg.running ? `
+              <button class="btn sm bad" data-act="geminitestcancel">${ic("x")} Cancel Testing (${testProg.completed}/${testProg.total})</button>
+            ` : `
+              <button class="btn sm" data-act="geminitestall">${ic("check")} Test All Keys (${keys.length})</button>
+            `}
+            <button class="btn sm" data-act="geminibulkdlg">${ic("plus")} Bulk Import Keys</button>
+            <button class="btn sm primary" data-act="geminiadddlg">${ic("plus")} Add Single Key</button>
           </div>
         </div>
 
-        <div class="row" style="gap:10px;margin-top:16px;flex-wrap:wrap">
-          <div class="pill ${gDash.connected_keys > 0 ? "ok" : "warn"}"><b>${gDash.connected_keys}</b> / ${gDash.total_keys} Connected</div>
+        <div class="row" style="gap:10px;margin-top:16px;flex-wrap:wrap;align-items:center">
+          <div class="pill brand"><b>${gDash.total_keys}</b> Stored Keys</div>
+          <div class="pill ${gDash.connected_keys > 0 ? "ok" : "warn"}"><b>${gDash.connected_keys}</b> Working</div>
+          ${gDash.rate_limited_keys ? `<div class="pill warn"><b>${gDash.rate_limited_keys}</b> Rate Limited</div>` : ""}
+          ${gDash.failed_keys ? `<div class="pill bad"><b>${gDash.failed_keys}</b> Unavailable</div>` : ""}
           <div class="pill"><b>${gDash.projects_count || 1}</b> Google Cloud Projects</div>
           <div class="pill ${mon.enabled ? "ok" : "dim"}">Health Monitor: <b>${mon.enabled ? `Every ${mon.interval_min}m` : "Disabled"}</b></div>
           ${mon.last_check_at ? `<span class="sub" style="font-size:11px">Last checked: ${clock(mon.last_check_at)}</span>` : ""}
         </div>
 
+        <!-- Testing Progress Banner -->
+        ${testProg.running ? `
+          <div class="card" style="margin-top:12px;padding:12px;background:rgba(255,160,0,0.1);border:1px solid rgba(255,160,0,0.3)">
+            <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+              <b>Testing Keys Progress... (${testProg.completed} / ${testProg.total})</b>
+              <span class="sub" style="font-size:11px">Working: ${testProg.working} · Failed: ${testProg.failed}</span>
+            </div>
+            <div style="background:var(--line);height:6px;border-radius:3px;overflow:hidden">
+              <div style="background:var(--brand);width:${Math.round((testProg.completed / (testProg.total || 1)) * 100)}%;height:100%;transition:width 0.3s"></div>
+            </div>
+          </div>
+        ` : ""}
+
+        <!-- Global Routing & Health Settings Card -->
         <div class="card" style="margin-top:14px;padding:14px;background:var(--glass-card);">
-          <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-            <label class="sw" style="margin:0">
-              <input type="checkbox" id="gmon_enabled" ${mon.enabled ? "checked" : ""} data-act="geminimonitortoggle">
-              <span>Automatic Background Health Monitor<small>Lightweight non-disruptive authenticated checks.</small></span>
-            </label>
-            <div class="row" style="gap:6px;align-items:center">
-              <span class="sub" style="font-size:12px">Check frequency:</span>
-              <button class="chip ${mon.interval_min === 5 ? "on" : ""}" data-act="geminimonitorint" data-v="5">5 minutes</button>
-              <button class="chip ${mon.interval_min === 10 ? "on" : ""}" data-act="geminimonitorint" data-v="10">10 minutes</button>
+          <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+            <div class="row" style="gap:16px;align-items:center;flex-wrap:wrap">
+              <label class="sw" style="margin:0">
+                <input type="checkbox" id="gmon_enabled" ${mon.enabled ? "checked" : ""} data-act="geminimonitortoggle">
+                <span>Background Health Monitor<small>Lightweight non-disruptive authenticated checks.</small></span>
+              </label>
+              <label class="sw" style="margin:0">
+                <input type="checkbox" id="gmon_project_failover" ${mon.project_failover !== false ? "checked" : ""} data-act="geminiprojectfailtoggle">
+                <span>Project-Aware Failover<small>Skip keys belonging to exhausted projects.</small></span>
+              </label>
+            </div>
+            <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+              <span class="sub" style="font-size:12px">Interval:</span>
+              <button class="chip ${mon.interval_min === 5 ? "on" : ""}" data-act="geminimonitorint" data-v="5">5m</button>
+              <button class="chip ${mon.interval_min === 10 ? "on" : ""}" data-act="geminimonitorint" data-v="10">10m</button>
+              <button class="chip ${mon.interval_min === 30 ? "on" : ""}" data-act="geminimonitorint" data-v="30">30m</button>
             </div>
           </div>
         </div>
 
-        <div class="key-grid">
-          ${keys.map(item => {
+        <!-- Search, Filter & Bulk Actions Bar -->
+        <div class="card" style="margin-top:14px;padding:12px;background:var(--glass-card);">
+          <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+            <div class="row" style="gap:8px;align-items:center;flex:1;min-width:260px">
+              <input id="gkey_search" placeholder="Search keys by label, masked value, project..." value="${esc(gs.search)}" style="padding:6px 12px;font-size:12px;flex:1">
+              <select id="gkey_filter" style="padding:6px 10px;font-size:12px">
+                <option value="all" ${gs.filter === "all" ? "selected" : ""}>All Keys (${keys.length})</option>
+                <option value="working" ${gs.filter === "working" ? "selected" : ""}>Working (Connected)</option>
+                <option value="rate_limited" ${gs.filter === "rate_limited" ? "selected" : ""}>Rate Limited</option>
+                <option value="quota_exhausted" ${gs.filter === "quota_exhausted" ? "selected" : ""}>Quota Exhausted</option>
+                <option value="invalid" ${gs.filter === "invalid" ? "selected" : ""}>Invalid / Auth Error</option>
+                <option value="disabled" ${gs.filter === "disabled" ? "selected" : ""}>Disabled</option>
+                <option value="unknown" ${gs.filter === "unknown" ? "selected" : ""}>Not Tested</option>
+              </select>
+            </div>
+            <div class="row" style="gap:8px;align-items:center">
+              <button class="btn sm ghost" data-act="geminiselectall">${gs.selected.size === filteredKeys.length && filteredKeys.length > 0 ? "Deselect All" : "Select All"}</button>
+              ${gs.selected.size > 0 ? `
+                <button class="btn sm bad" data-act="geminideleteselected">${ic("trash")} Delete Selected (${gs.selected.size})</button>
+              ` : ""}
+            </div>
+          </div>
+        </div>
+
+        <!-- Scrollable / Virtualized Key List -->
+        <div class="key-grid" style="max-height:640px;overflow-y:auto;padding:4px;margin-top:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)">
+          ${filteredKeys.length === 0 ? `
+            <div style="padding:40px 20px;text-align:center;grid-column:1/-1;color:var(--sub)">
+              ${keys.length === 0 ? "No Gemini API keys registered yet. Click 'Add Single Key' or 'Bulk Import Keys' to get started." : "No API keys matched your search or filter."}
+            </div>
+          ` : filteredKeys.map(item => {
             const isPrim = item.priority === "primary";
+            const isSel = gs.selected.has(item.id);
             const stCls = item.status === "Connected" ? "ok" : item.status === "Checking" ? "warn" : item.status === "Quota Exhausted" ? "bad" : "dim";
-            return `<div class="key-card ${isPrim ? "primary-active" : ""}" data-kid="${item.id}">
+            return `<div class="key-card ${isPrim ? "primary-active" : ""}" data-kid="${item.id}" style="${isSel ? 'outline:2px solid var(--brand);' : ''}">
               <div class="key-card-head">
-                <div>
-                  <div class="row" style="gap:6px;align-items:center">
-                    <b style="font-size:14px">${esc(item.name)}</b>
-                    <span class="pill ${isPrim ? "brand" : ""}" style="font-size:10px">${isPrim ? "PRIMARY" : "BACKUP"}</span>
+                <div class="row" style="gap:8px;align-items:center">
+                  <input type="checkbox" class="gkey-select-box" data-selkid="${item.id}" ${isSel ? "checked" : ""} style="cursor:pointer">
+                  <div>
+                    <div class="row" style="gap:6px;align-items:center">
+                      <b style="font-size:14px">${esc(item.name)}</b>
+                      <span class="pill ${isPrim ? "brand" : ""}" style="font-size:10px">${isPrim ? "PRIMARY" : "BACKUP"}</span>
+                    </div>
+                    <span class="sub" style="font-size:11px">Project: <b>${esc(item.project_id || "Unknown")}</b></span>
                   </div>
-                  <span class="sub" style="font-size:11px">Project: <b>${esc(item.project_id || "Unknown")}</b></span>
                 </div>
                 <label class="sw" style="margin:0" title="Enable or disable key">
                   <input type="checkbox" ${item.enabled ? "checked" : ""} data-act="geminitogglekey" data-kid="${item.id}">
@@ -3643,7 +3729,7 @@ async function drawSettings() {
               </div>
 
               <div class="key-actions">
-                <button class="btn sm" data-act="geminitestone" data-kid="${item.id}" title="Run health check">${ic("check")}Test</button>
+                <button class="btn sm" data-act="geminitestone" data-kid="${item.id}" title="Run health check">${ic("check")} Test</button>
                 ${isPrim ? "" : `<button class="btn sm primary" data-act="geminimakeprimary" data-kid="${item.id}">Make Primary</button>`}
                 <button class="btn sm ghost" data-act="geminieditdlg" data-kid="${item.id}">${ic("pencil") || "Edit"}</button>
                 <button class="btn sm ghost" data-act="geminidelkey" data-kid="${item.id}" style="color:var(--bad)">${ic("trash")}</button>
@@ -3656,7 +3742,7 @@ async function drawSettings() {
           <div style="margin-top:26px">
             <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
               <h3>Recent Gemini Request Routing & Failover History</h3>
-              <span class="sub" style="font-size:11px">Last 15 operations</span>
+              <span class="sub" style="font-size:11px">Real-time failover trace (Last 20 operations)</span>
             </div>
             <div style="overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--glass-card)">
               <table style="width:100%;border-collapse:collapse;font-size:12px;text-align:left">
@@ -4161,6 +4247,25 @@ document.addEventListener("change", async e => {
     catch (err) { toast(err.message, "bad"); }
     return;
   }
+  if (t.id === "gkey_search") {
+    window._gkeyState = window._gkeyState || {search: "", filter: "all", selected: new Set()};
+    window._gkeyState.search = t.value;
+    clearTimeout(window._gkeySearchTimer);
+    window._gkeySearchTimer = setTimeout(() => drawSettings(), 250);
+    return;
+  }
+  if (t.id === "gkey_filter") {
+    window._gkeyState = window._gkeyState || {search: "", filter: "all", selected: new Set()};
+    window._gkeyState.filter = t.value;
+    return drawSettings();
+  }
+  if (t.classList.contains("gkey-select-box")) {
+    window._gkeyState = window._gkeyState || {search: "", filter: "all", selected: new Set()};
+    const kid = t.dataset.selkid;
+    if (t.checked) window._gkeyState.selected.add(kid);
+    else window._gkeyState.selected.delete(kid);
+    return drawSettings();
+  }
   if (t.dataset.k === "ai_every_min" && $("#costhint")) $("#costhint").textContent = costHint(Number(t.value));
   if (t.name === "mainch") return;  // saved by its own click handler
   if (t.closest("#cform") && t.type === "radio") { $$("#cform .plan").forEach(l => l.classList.toggle("on", l.contains(t))); return saveCreator(true); }
@@ -4227,19 +4332,19 @@ document.addEventListener("click", async e => {
         const gDash = await api("/api/gemini/dashboard").catch(() => ({keys:[]}));
         item = (gDash.keys || []).find(k => k.id === kid) || item;
       }
-      dlg.innerHTML = `<form method="dialog" class="dlg" style="max-width:480px">
+      dlg.innerHTML = `<form method="dialog" class="dlg" style="max-width:520px">
         <h2>${kid ? "Edit Gemini API Key" : "Add Gemini API Key"}</h2>
-        <p class="help">Protected with Windows DPAPI encryption. Never exposed in API responses or plaintext storage.</p>
+        <p class="help">Protected with Windows DPAPI encryption. Never exposed in API responses, logs, or plaintext storage.</p>
         <div class="fields" style="margin-top:14px">
-          <label class="f">Display Name
-            <input id="gkey_name" placeholder="e.g. Primary Work Key" value="${esc(item.name)}">
+          <label class="f">Display Label / Name
+            <input id="gkey_name" placeholder="e.g. Production Key #1" value="${esc(item.name)}">
           </label>
           <label class="f">Gemini API Key
             <div style="position:relative;display:flex;align-items:center">
               <input id="gkey_val" type="password" placeholder="${kid ? 'Leave empty to keep existing key' : 'Paste API Key (AIzaSy...)'}" autocomplete="off" spellcheck="false" style="padding-right:40px">
               <button type="button" class="btn sm icon ghost" id="gkey_toggle_vis" style="position:absolute;right:4px;width:32px;height:32px;" title="Toggle visibility">${ic("eye")}</button>
             </div>
-            <span class="hint">Full key is masked once saved. Visibility toggle works only while typing.</span>
+            <span class="hint">Full key is masked immediately once saved. Duplicate keys are automatically prevented.</span>
           </label>
           <div class="two">
             <label class="f">Priority
@@ -4248,9 +4353,9 @@ document.addEventListener("click", async e => {
                 <option value="backup" ${item.priority === "backup" ? "selected" : ""}>Backup Key</option>
               </select>
             </label>
-            <label class="f">Model
+            <label class="f">Preferred Model
               <select id="gkey_model">
-                <option value="gemini-3.5-flash" ${item.model === "gemini-3.5-flash" ? "selected" : ""}>gemini-3.5-flash (Fast)</option>
+                <option value="gemini-3.5-flash" ${item.model === "gemini-3.5-flash" ? "selected" : ""}>gemini-3.5-flash (Fast & Balanced)</option>
                 <option value="gemini-3.5-flash-lite" ${item.model === "gemini-3.5-flash-lite" ? "selected" : ""}>gemini-3.5-flash-lite</option>
                 <option value="gemini-3.8-flash" ${item.model === "gemini-3.8-flash" ? "selected" : ""}>gemini-3.8-flash (Latest)</option>
               </select>
@@ -4258,7 +4363,7 @@ document.addEventListener("click", async e => {
           </div>
           <label class="f">Google Cloud Project ID (Optional)
             <input id="gkey_project" placeholder="e.g. my-project-12345 or leave blank for auto" value="${esc(item.project_id && item.project_id !== 'Unknown' ? item.project_id : '')}">
-            <span class="hint">Keys from the same project share quotas.</span>
+            <span class="hint">Keys from the same project share quota limits to avoid wasted retries.</span>
           </label>
         </div>
         <div class="dlg-foot" style="margin-top:20px">
@@ -4273,7 +4378,59 @@ document.addEventListener("click", async e => {
       dlg.showModal();
       return;
     }
+    if (a === "geminibulkdlg") {
+      const dlg = $("#geminidlg");
+      dlg.innerHTML = `<form method="dialog" class="dlg" style="max-width:560px">
+        <h2>Bulk Import Gemini API Keys</h2>
+        <p class="help">Paste any number of API keys below (one key per line). You can optionally prefix with a name (e.g. <code>Label: AIzaSy...</code>) or CSV format (<code>Key, Label, Project</code>). Duplicates are automatically detected and skipped.</p>
+        <div class="fields" style="margin-top:14px">
+          <label class="f">API Keys (One per line)
+            <textarea id="gbulk_text" rows="7" placeholder="AIzaSyA...&#10;Primary Key: AIzaSyB...&#10;AIzaSyC..., Work Key, gcp-project-99" style="font-family:monospace;font-size:12px"></textarea>
+          </label>
+          <div class="two">
+            <label class="f">Default Model
+              <select id="gbulk_model">
+                <option value="gemini-3.5-flash">gemini-3.5-flash</option>
+                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+              </select>
+            </label>
+            <label class="f">Default Project ID (Optional)
+              <input id="gbulk_proj" placeholder="e.g. gcp-shared-project">
+            </label>
+          </div>
+          <label class="sw" style="margin-top:6px">
+            <input type="checkbox" id="gbulk_test" checked>
+            <span>Run immediate background health check on imported keys</span>
+          </label>
+        </div>
+        <div class="dlg-foot" style="margin-top:20px">
+          <button class="btn" type="button" data-act="closegeminidlg">Cancel</button>
+          <button class="btn primary" type="button" data-act="savegeminiconfirmbulk">Import Keys</button>
+        </div>
+      </form>`;
+      dlg.showModal();
+      return;
+    }
     if (a === "closegeminidlg") return $("#geminidlg")?.close();
+    if (a === "savegeminiconfirmbulk") {
+      const text = $("#gbulk_text")?.value.trim();
+      const model = $("#gbulk_model")?.value || "gemini-3.5-flash";
+      const project_id = $("#gbulk_proj")?.value.trim() || "";
+      const auto_test = $("#gbulk_test")?.checked !== false;
+
+      if (!text) return toast("Please paste at least one API key", "bad");
+      b.disabled = true;
+      try {
+        const res = await send("/api/gemini/keys/bulk-import", {text, model, project_id, auto_test}, "POST");
+        $("#geminidlg")?.close();
+        toast(`Imported ${res.added_count} keys! (${res.duplicates_count} duplicates skipped)`, "ok");
+        await drawSettings();
+      } catch (err) {
+        toast(err.message, "bad");
+      } finally { b.disabled = false; }
+      return;
+    }
     if (a === "savegeminikey") {
       const kid = d.kid;
       const name = $("#gkey_name")?.value.trim();
@@ -4313,10 +4470,46 @@ document.addEventListener("click", async e => {
     }
     if (a === "geminitestall") {
       b.disabled = true;
-      toast("Testing all configured keys...");
+      toast("Starting background health tests across all keys...");
       try {
-        const res = await send("/api/gemini/keys/test-all", {});
-        toast(`Tested ${res.results?.length || 0} keys.`, "ok");
+        await send("/api/gemini/keys/test-all", {});
+        await drawSettings();
+      } catch (err) { toast(err.message, "bad"); }
+      finally { b.disabled = false; }
+      return;
+    }
+    if (a === "geminitestcancel") {
+      b.disabled = true;
+      try {
+        await send("/api/gemini/keys/test-cancel", {}, "POST");
+        toast("Key testing cancelled", "ok");
+        await drawSettings();
+      } catch (err) { toast(err.message, "bad"); }
+      finally { b.disabled = false; }
+      return;
+    }
+    if (a === "geminiselectall") {
+      const gs = window._gkeyState;
+      const chks = document.querySelectorAll(".gkey-select-box");
+      const allSelected = gs.selected.size > 0 && Array.from(chks).every(c => gs.selected.has(c.dataset.selkid));
+      if (allSelected) {
+        gs.selected.clear();
+      } else {
+        chks.forEach(c => gs.selected.add(c.dataset.selkid));
+      }
+      return drawSettings();
+    }
+    if (a === "geminideleteselected") {
+      const gs = window._gkeyState;
+      const count = gs.selected.size;
+      if (!count) return;
+      if (!await ask(`Delete ${count} selected API keys?`, "These credentials will be permanently removed from Windows DPAPI storage.", `Delete ${count} Keys`, true)) return;
+      b.disabled = true;
+      try {
+        const kids = Array.from(gs.selected);
+        const res = await send("/api/gemini/keys/bulk-delete", {kids}, "POST");
+        gs.selected.clear();
+        toast(`Deleted ${res.deleted_count} API keys`, "ok");
         await drawSettings();
       } catch (err) { toast(err.message, "bad"); }
       finally { b.disabled = false; }
@@ -4344,10 +4537,18 @@ document.addEventListener("click", async e => {
       b.disabled = true;
       try {
         await send(`/api/gemini/keys/${d.kid}`, {}, "DELETE");
+        window._gkeyState?.selected?.delete(d.kid);
         toast("Key removed", "ok");
         await drawSettings();
       } catch (err) { toast(err.message, "bad"); }
       finally { b.disabled = false; }
+      return;
+    }
+    if (a === "geminiprojectfailtoggle") {
+      try {
+        await send("/api/gemini/monitor", {project_failover: b.checked}, "POST");
+        toast(b.checked ? "Project-aware failover active" : "Project failover disabled", "ok");
+      } catch (err) { toast(err.message, "bad"); b.checked = !b.checked; }
       return;
     }
     if (a === "geminimonitortoggle") {
