@@ -604,7 +604,7 @@ def retry_batch(uid: str, bid: str) -> Optional[dict]:
 
 def recover_pending_batches():
     """On server startup, recover any unfinished bulk batch items whose jobs were interrupted."""
-    from . import jobs
+    from . import ctx, jobs
     with db.engine.connect() as c:
         running_batches = c.execute(
             sa.select(db.bulk_batches.c.id).where(db.bulk_batches.c.status == "running")
@@ -613,14 +613,21 @@ def recover_pending_batches():
         if not bids:
             return
         items = c.execute(
-            sa.select(db.bulk_batch_items).where(
+            sa.select(db.bulk_batch_items.c.job_id, db.bulk_batch_items.c.user_id).where(
                 db.bulk_batch_items.c.batch_id.in_(bids),
                 db.bulk_batch_items.c.status.in_(["queued", "downloading", "transcribing", "analyzing", "rendering", "processing"]),
             )
         ).fetchall()
     for it in items:
         jid = it._mapping.get("job_id")
-        j = jobs.get(jid) if jid else None
-        if j and j.get("status") == "queued":
-            # Re-enqueue only if not already in _q; FairQueue deduplicates by job id
-            jobs.enqueue(j)
+        uid = it._mapping.get("user_id") or "u_local"
+        if not jid:
+            continue
+        try:
+            with ctx.as_user(uid):
+                j = jobs.get(jid)
+                if j and j.get("status") == "queued":
+                    # Re-enqueue only if not already in _q; FairQueue deduplicates by job id
+                    jobs.enqueue(j)
+        except Exception:
+            pass

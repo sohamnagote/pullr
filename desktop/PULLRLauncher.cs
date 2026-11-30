@@ -194,15 +194,23 @@ namespace PullrDesktop
 
                 if (_backendProc != null && _backendProc.HasExited)
                 {
-                    Log("ERROR", "Backend process exited unexpectedly with code " + _backendProc.ExitCode);
+                    int code = _backendProc.ExitCode;
                     _shuttingDown = true;
                     timer.Stop();
                     CleanupFiles();
                     if (_trayIcon != null) _trayIcon.Visible = false;
-                    if (!headless)
+                    if (code != 0 && code != 15 && code != -1073741510)
                     {
-                        MessageBox.Show("PULLR backend stopped unexpectedly. Check logs at:\n" + _backendErrLog,
-                            "PULLR Stopped", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        Log("ERROR", "Backend process exited unexpectedly with code " + code);
+                        if (!headless)
+                        {
+                            MessageBox.Show("PULLR backend stopped unexpectedly (exit code " + code + "). Check logs at:\n" + _backendErrLog,
+                                "PULLR Stopped", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                    }
+                    else
+                    {
+                        Log("INFO", "Backend process exited cleanly (code " + code + ").");
                     }
                     Application.Exit();
                     return;
@@ -465,10 +473,12 @@ namespace PullrDesktop
             psi.EnvironmentVariables["PULLR_STORAGE_FILE"] = _storageFile;
             psi.EnvironmentVariables["PULLR_ENV_FILE"] = _envFile;
             psi.EnvironmentVariables["PULLR_CONTROL_TOKEN"] = controlToken;
+            psi.EnvironmentVariables["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1";
 
             if (!File.Exists(_storageFile))
             {
                 psi.EnvironmentVariables["PULLR_DATA"] = _dataDir;
+                psi.EnvironmentVariables["PEAKCUT_DATA"] = _dataDir;
             }
 
             if (!string.IsNullOrEmpty(ffmpegDir))

@@ -262,7 +262,7 @@ def get_whisper_model(model_size: str = "base", compute_type: str = "int8"):
     """Instantiate or retrieve cached Faster-Whisper model with 6GB VRAM-aware GPU selection & CPU fallback."""
     global _active_whisper_models
     import gc
-    from . import performance
+    from . import config, performance
 
     _register_nvidia_dlls()
     import faster_whisper
@@ -270,7 +270,7 @@ def get_whisper_model(model_size: str = "base", compute_type: str = "int8"):
     device, effective_compute, reason = performance.choose_whisper_device(model_size, compute_type)
     limits = performance.concurrency_limits()
     key = f"{model_size}_{device}_{effective_compute}"
-    download_dir = str(Path(os.environ.get("PEAKCUT_DATA", "data")) / "models" / "whisper")
+    download_dir = str(config.MODELS_DIR / "whisper")
 
     with _provider_lock:
         if key in _active_whisper_models:
@@ -476,7 +476,7 @@ def transcribe_whisper(
                 device="cpu",
                 compute_type="int8",
                 cpu_threads=int(os.environ.get("PEAKCUT_ASR_THREADS") or limits.get("cpu_threads", 4)),
-                download_root=str(Path(os.environ.get("PEAKCUT_DATA", "data")) / "models" / "whisper"),
+                download_root=str(config.MODELS_DIR / "whisper"),
             )
             performance.set_runtime(active_ai_model=f"whisper-{model_size}", inference_device="cpu (int8)")
             segments, info = _run_decode(model)
