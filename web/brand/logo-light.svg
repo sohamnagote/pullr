@@ -1,18 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 176 40" fill="none">
-  <defs>
-    <linearGradient id="pullrBgL" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#191D24"/>
-      <stop offset="100%" stop-color="#0B0D11"/>
-    </linearGradient>
-    <linearGradient id="pullrLimeL" x1="10" y1="8" x2="31" y2="32" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#CBFF4D"/>
-      <stop offset="100%" stop-color="#A8F21D"/>
-    </linearGradient>
-  </defs>
-  <rect x="1" y="1" width="38" height="38" rx="10" fill="url(#pullrBgL)" stroke="#232833" stroke-width="1.5"/>
-  <path d="M12.5 9.5C12.5 8.67 13.17 8 14 8H16.5V32H14C13.17 32 12.5 31.33 12.5 30.5V9.5Z" fill="#F4F5F7"/>
-  <path d="M18.5 8H24.5C28.09 8 31 10.91 31 14.5V16.8C31 20.39 28.09 23.3 24.5 23.3H18.5V19.1H24.2C25.75 19.1 26.8 18.05 26.8 16.5V14.8C26.8 13.25 25.75 12.2 24.2 12.2H18.5V8Z" fill="url(#pullrLimeL)"/>
-  <path d="M21 25.5H25.2L30.5 32H25.5L21 25.5Z" fill="#F4F5F7" opacity="0.9"/>
-  <text x="52" y="27.5" font-family="'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif" font-size="22" font-weight="800" letter-spacing="1.6" fill="#101217">PULLR</text>
-  <circle cx="151" cy="24" r="3" fill="#6BB800"/>
+  <rect x="1" y="1" width="38" height="38" rx="10" fill="#1d1d1f" stroke="rgba(0,0,0,0.12)" stroke-width="1.25"/>
+  <path d="M12.5 9.5C12.5 8.67 13.17 8 14 8H16.5V32H14C13.17 32 12.5 31.33 12.5 30.5V9.5Z" fill="#ffffff"/>
+  <path d="M18.5 8H24.5C28.09 8 31 10.91 31 14.5V16.8C31 20.39 28.09 23.3 24.5 23.3H18.5V19.1H24.2C25.75 19.1 26.8 18.05 26.8 16.5V14.8C26.8 13.25 25.75 12.2 24.2 12.2H18.5V8Z" fill="#0066cc"/>
+  <path d="M21 25.5H25.2L30.5 32H25.5L21 25.5Z" fill="#ffffff" opacity="0.94"/>
+  <text x="51" y="27" font-family="'SF Pro Display', 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif" font-size="21" font-weight="700" letter-spacing="0.4" fill="#1d1d1f">PULLR</text>
+  <circle cx="132" cy="24" r="2.8" fill="#0066cc"/>
 </svg>
