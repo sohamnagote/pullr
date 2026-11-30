@@ -3353,11 +3353,16 @@ def get_video_source(sid: str):
 def generate_more_clips_from_source_endpoint(sid: str, body: dict = Body(default={})):
     _need_verified()
     _need_ai()
+    raw_opts = dict(body.get("options") if isinstance(body.get("options"), dict) else body)
+    if "count" in raw_opts and "max_clips" not in raw_opts:
+        raw_opts["max_clips"] = raw_opts.pop("count")
+    if "custom_instructions" in raw_opts and "focus" not in raw_opts:
+        raw_opts["focus"] = raw_opts["custom_instructions"]
     try:
         job = jobs.create_more_clips_from_source(
             ctx.uid(),
             sid,
-            options=body.get("options") if isinstance(body.get("options"), dict) else body,
+            options=raw_opts,
             creator=str(body.get("creator") or ""),
         )
         ctx.bump()
@@ -3373,6 +3378,95 @@ def delete_video_source(sid: str, delete_files: bool = False):
         raise HTTPException(404, "Source not found")
     ctx.bump()
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- Bulk Link Import & Batch Queue
+@app.post("/api/bulk/validate")
+def bulk_validate_endpoint(body: dict = Body(default={})):
+    from . import bulk
+    text = str((body or {}).get("text") or (body or {}).get("urls") or "")
+    check_acc = bool((body or {}).get("check_accessibility", False))
+    return {"ok": True, **bulk.validate_links(ctx.uid(), text, check_accessibility=check_acc)}
+
+
+@app.post("/api/bulk/batches")
+def bulk_create_batch_endpoint(body: dict = Body(default={})):
+    _need_verified()
+    _need_ai()
+    from . import bulk
+    items = (body or {}).get("items") or []
+    raw_opts = dict((body or {}).get("options") or {})
+    if "count" in raw_opts and "max_clips" not in raw_opts:
+        raw_opts["max_clips"] = raw_opts.pop("count")
+    try:
+        batch = bulk.create_bulk_batch(
+            ctx.uid(),
+            items=items,
+            options=raw_opts,
+            name=str((body or {}).get("name") or ""),
+            creator=str((body or {}).get("creator") or ""),
+            client_token=str((body or {}).get("client_token") or ""),
+        )
+        ctx.bump()
+        return {"ok": True, "batch": batch}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/bulk/batches")
+def bulk_list_batches_endpoint():
+    from . import bulk
+    return {"ok": True, "batches": bulk.list_batches(ctx.uid())}
+
+
+@app.get("/api/bulk/batches/{bid}")
+def bulk_get_batch_endpoint(bid: str):
+    from . import bulk
+    b = bulk.get_batch(ctx.uid(), bid)
+    if not b:
+        raise HTTPException(404, "Bulk batch not found")
+    return {"ok": True, "batch": b}
+
+
+@app.post("/api/bulk/batches/{bid}/pause")
+def bulk_pause_batch_endpoint(bid: str):
+    from . import bulk
+    b = bulk.pause_batch(ctx.uid(), bid)
+    if not b:
+        raise HTTPException(404, "Bulk batch not found")
+    ctx.bump()
+    return {"ok": True, "batch": b}
+
+
+@app.post("/api/bulk/batches/{bid}/resume")
+def bulk_resume_batch_endpoint(bid: str):
+    from . import bulk
+    b = bulk.resume_batch(ctx.uid(), bid)
+    if not b:
+        raise HTTPException(404, "Bulk batch not found")
+    ctx.bump()
+    return {"ok": True, "batch": b}
+
+
+@app.post("/api/bulk/batches/{bid}/cancel")
+def bulk_cancel_batch_endpoint(bid: str):
+    from . import bulk
+    b = bulk.cancel_batch(ctx.uid(), bid)
+    if not b:
+        raise HTTPException(404, "Bulk batch not found")
+    ctx.bump()
+    return {"ok": True, "batch": b}
+
+
+@app.post("/api/bulk/batches/{bid}/retry")
+def bulk_retry_batch_endpoint(bid: str):
+    _need_ai()
+    from . import bulk
+    b = bulk.retry_batch(ctx.uid(), bid)
+    if not b:
+        raise HTTPException(404, "Bulk batch not found")
+    ctx.bump()
+    return {"ok": True, "batch": b}
 
 
 @app.put("/api/jobs/{jid}/clips/{cid}/social-captions")

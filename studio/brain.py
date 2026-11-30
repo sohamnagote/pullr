@@ -410,8 +410,23 @@ even if they are only mildly good. Still start on a full sentence and end after 
 """
 
 
+def _overlaps_avoid(s: float, e: float, avoid_ranges) -> bool:
+    """Return True if [s, e] substantially overlaps (>=45%) any previously generated interval."""
+    dur = max(1.0, e - s)
+    for iv in (avoid_ranges or ()):
+        try:
+            a, b = float(iv[0]), float(iv[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        ov = max(0.0, min(e, b) - max(s, a))
+        shorter = max(1.0, min(dur, b - a))
+        if ov / shorter >= 0.45:
+            return True
+    return False
+
+
 def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=15, max_len=60, log=print, game=None,
-               force=False, focus=""):
+               force=False, focus="", avoid_ranges=None):
     """The best moments of a video, picked by the AI. With force, it is asked to return its best moments instead of
     none. Raises NoAI when it could not be reached at all. `focus`: what the person clipping wants (a campaign's
     "what to look for"); `game`: the game being played, for its own rules and tags."""
@@ -434,8 +449,21 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
         chunk = [l for l in lines if a <= l["s"] < b]
         if len(chunk) < 3:
             continue
+        avoid_note = ""
+        if avoid_ranges:
+            local_av = []
+            for iv in avoid_ranges:
+                try:
+                    ia, ib = float(iv[0]), float(iv[1])
+                except (TypeError, ValueError, IndexError):
+                    continue
+                if ib > a and ia < b:
+                    local_av.append(f"{max(a, ia):.0f}s-{min(b, ib):.0f}s")
+            if local_av:
+                avoid_note = ("\nALREADY CLIPPED INTERVALS (DO NOT PICK THESE AGAIN OR OVERLAP THEM): "
+                              + ", ".join(local_av[:20]) + ". Pick genuinely NEW, unused moments.\n")
         prompt = (HEAD.format(title=_safe(title) or "unknown", uploader=_safe(uploader) or "unknown", n=per_window)
-                  + extra + (FORCE_NOTE.format(n=per_window) if force else "") + _focus(focus)
+                  + extra + avoid_note + (FORCE_NOTE.format(n=per_window) if force else "") + _focus(focus)
                   + _rules(min_len, max_len, _fmt(chunk)))
         if force:
             prompt = prompt.replace("Skip weak moments. Fewer strong clips beat many weak ones. Return [] if nothing is worth clipping.",
@@ -485,6 +513,8 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
             continue
         if _overlaps(s, e, clips):
             continue  # overlaps a better clip
+        if avoid_ranges and _overlaps_avoid(s, e, avoid_ranges):
+            continue  # overlaps an already-generated clip from a prior batch
         clips.append(_tidy(c, s, e, game))
         if len(clips) >= max_clips:
             break

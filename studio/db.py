@@ -233,11 +233,55 @@ clip_batches = sa.Table(
     sa.Column("clip_count", sa.Integer, default=0),
     sa.Column("created_at", sa.Float, nullable=False),
     sa.Column("options_json", sa.Text, default="{}"),
+    sa.Column("intervals_json", sa.Text, default="[]"),
+)
+
+bulk_batches = sa.Table(
+    "bulk_batches", meta,
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("user_id", sa.String(64), nullable=False, index=True),
+    sa.Column("batch_num", sa.Integer, default=1),
+    sa.Column("name", sa.String(160), default=""),
+    sa.Column("status", sa.String(24), default="running", index=True),  # running | paused | done | cancelled
+    sa.Column("total_count", sa.Integer, default=0),
+    sa.Column("client_token", sa.String(80), default="", index=True),
+    sa.Column("options_json", sa.Text, default="{}"),
+    sa.Column("created_at", sa.Float, nullable=False),
+    sa.Column("updated_at", sa.Float, nullable=False),
+)
+
+bulk_batch_items = sa.Table(
+    "bulk_batch_items", meta,
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("batch_id", sa.String(64), nullable=False, index=True),
+    sa.Column("user_id", sa.String(64), nullable=False, index=True),
+    sa.Column("raw_url", sa.String(600), nullable=False),
+    sa.Column("canonical_url", sa.String(600), nullable=False),
+    sa.Column("platform", sa.String(40), default=""),
+    sa.Column("title", sa.String(300), default=""),
+    sa.Column("action", sa.String(24), default="import"),  # import | more_clips | skip
+    sa.Column("validation_status", sa.String(40), default="Ready to Import"),
+    sa.Column("source_id", sa.String(64), default="", index=True),
+    sa.Column("job_id", sa.String(80), default="", index=True),
+    sa.Column("status", sa.String(32), default="queued"),   # queued | downloading | transcribing | analyzing | rendering | done | error | paused | cancelled | skipped
+    sa.Column("error", sa.Text, default=""),
+    sa.Column("sort_order", sa.Integer, default=0),
+    sa.Column("created_at", sa.Float, nullable=False),
+    sa.Column("updated_at", sa.Float, nullable=False),
 )
 
 
 def init():
     meta.create_all(engine)
+    # Backward-compatible column migration for existing SQLite/Postgres databases
+    try:
+        insp = sa.inspect(engine)
+        cols = {c["name"] for c in insp.get_columns("clip_batches")}
+        if "intervals_json" not in cols:
+            with engine.begin() as c:
+                c.execute(sa.text("ALTER TABLE clip_batches ADD COLUMN intervals_json TEXT DEFAULT '[]'"))
+    except Exception:
+        pass
 
 
 def sync_job_record(job: dict):

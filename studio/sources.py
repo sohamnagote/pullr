@@ -15,10 +15,16 @@ def normalize_url(url: str) -> str:
     s = str(url or "").strip()
     if not s:
         return ""
-    m = re.search(r"(?:youtu\.be/|youtube\.com/watch\?v=|youtube\.com/shorts/)([A-Za-z0-9_-]{11})", s)
+    m = re.search(r"(?:youtu\.be/|youtube\.com/watch\?(?:[^#]*&)?v=|youtube\.com/shorts/|youtube\.com/live/|youtube\.com/embed/)([A-Za-z0-9_-]{11})", s)
     if m:
         return f"https://www.youtube.com/watch?v={m.group(1)}"
-    return s.rstrip("/")
+    m_tw = re.search(r"twitch\.tv/videos/(\d+)", s, re.I)
+    if m_tw:
+        return f"https://www.twitch.tv/videos/{m_tw.group(1)}"
+    m_ig = re.search(r"instagram\.com/(?:reel|reels|p)/([A-Za-z0-9_-]+)", s, re.I)
+    if m_ig:
+        return f"https://www.instagram.com/reel/{m_ig.group(1)}"
+    return s.split("#", 1)[0].rstrip("/")
 
 
 def detect_platform(url: str) -> str:
@@ -82,13 +88,22 @@ def list_sources(uid: str) -> list[dict]:
             d = dict(r._mapping)
             batches = c.execute(
                 sa.select(db.clip_batches.c.id, db.clip_batches.c.job_id, db.clip_batches.c.batch_num,
-                          db.clip_batches.c.clip_count, db.clip_batches.c.created_at)
+                          db.clip_batches.c.clip_count, db.clip_batches.c.created_at, db.clip_batches.c.intervals_json)
                 .where(db.clip_batches.c.source_id == d["id"], db.clip_batches.c.user_id == uid)
                 .order_by(db.clip_batches.c.batch_num.desc())
             ).fetchall()
             d["batches"] = [dict(b._mapping) for b in batches]
             d["file_ready"] = bool(d.get("local_file_path") and Path(d["local_file_path"]).is_file())
             d["transcript_ready"] = bool(d.get("words_path") and Path(d["words_path"]).is_file())
+            latest_jid = d["batches"][0]["job_id"] if d["batches"] else ""
+            d["latest_job_id"] = latest_jid
+            d["last_batch_at"] = d["batches"][0]["created_at"] if d["batches"] else d.get("last_used_at")
+            latest_status = "done"
+            if latest_jid:
+                jrow = c.execute(sa.select(db.job_records.c.status).where(db.job_records.c.id == latest_jid)).first()
+                if jrow:
+                    latest_status = jrow._mapping["status"] or "done"
+            d["status"] = latest_status
             out.append(d)
         return out
 
@@ -156,8 +171,10 @@ def upsert_source(
     return vals
 
 
-def record_batch(uid: str, source_id: str, job_id: str, clip_count: int = 0, options: Optional[dict] = None) -> dict:
+def record_batch(uid: str, source_id: str, job_id: str, clip_count: int = 0, options: Optional[dict] = None,
+                 intervals: Optional[list] = None) -> dict:
     now_t = time.time()
+    iv_json = json.dumps([[round(float(a), 2), round(float(b), 2)] for a, b in (intervals or [])], separators=(",", ":"))[:8000]
     with db.engine.begin() as c:
         existing = c.execute(
             sa.select(db.clip_batches).where(
@@ -172,7 +189,7 @@ def record_batch(uid: str, source_id: str, job_id: str, clip_count: int = 0, opt
             c.execute(
                 db.clip_batches.update()
                 .where(db.clip_batches.c.id == existing._mapping["id"])
-                .values(clip_count=int(clip_count))
+                .values(clip_count=int(clip_count), intervals_json=iv_json)
             )
             if delta:
                 c.execute(
@@ -180,7 +197,7 @@ def record_batch(uid: str, source_id: str, job_id: str, clip_count: int = 0, opt
                     .where(db.video_sources.c.id == source_id)
                     .values(clip_count=db.video_sources.c.clip_count + delta, last_used_at=now_t)
                 )
-            return {**dict(existing._mapping), "clip_count": int(clip_count)}
+            return {**dict(existing._mapping), "clip_count": int(clip_count), "intervals_json": iv_json}
 
         max_num = c.execute(
             sa.select(sa.func.max(db.clip_batches.c.batch_num)).where(
@@ -198,6 +215,7 @@ def record_batch(uid: str, source_id: str, job_id: str, clip_count: int = 0, opt
             "clip_count": int(clip_count),
             "created_at": now_t,
             "options_json": json.dumps(options or {}, separators=(",", ":"))[:2000],
+            "intervals_json": iv_json,
         }
         c.execute(db.clip_batches.insert().values(**vals))
         c.execute(
@@ -206,6 +224,37 @@ def record_batch(uid: str, source_id: str, job_id: str, clip_count: int = 0, opt
             .values(clip_count=db.video_sources.c.clip_count + int(clip_count), last_used_at=now_t)
         )
         return vals
+
+
+def used_intervals(uid: str, source_id: str) -> list[list[float]]:
+    """Return all previously generated [start, end] clip intervals for a source across all batches."""
+    src = get_source(uid, source_id)
+    if not src:
+        return []
+    out: list[list[float]] = []
+    for b in src.get("batches") or []:
+        try:
+            ivs = json.loads(b.get("intervals_json") or "[]")
+            for pair in ivs:
+                if isinstance(pair, (list, tuple)) and len(pair) >= 2:
+                    out.append([float(pair[0]), float(pair[1])])
+        except (ValueError, TypeError):
+            pass
+    # Fallback: read clips directly from job JSON files if intervals_json was empty on older batches
+    if not out:
+        from . import config
+        jobs_dir = config.user_dir(uid) / "jobs"
+        for b in src.get("batches") or []:
+            jf = jobs_dir / str(b.get("job_id") or "") / "job.json"
+            if jf.is_file():
+                try:
+                    jd = json.loads(jf.read_text(encoding="utf-8"))
+                    for c in jd.get("clips") or []:
+                        if c.get("status") != "dropped" and c.get("start") is not None and c.get("end") is not None:
+                            out.append([float(c["start"]), float(c["end"])])
+                except (OSError, ValueError, TypeError):
+                    pass
+    return out
 
 
 def delete_source(uid: str, sid: str, delete_files: bool = False) -> bool:
