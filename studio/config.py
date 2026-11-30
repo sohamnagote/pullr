@@ -9,14 +9,20 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _load_dotenv():
-    f = ROOT / ".env"
-    if not f.exists():
-        return
-    for line in f.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    candidates = []
+    custom_env = os.environ.get("PULLR_ENV_FILE") or os.environ.get("PEAKCUT_ENV_FILE")
+    if custom_env:
+        candidates.append(Path(custom_env))
+    candidates.append(ROOT / ".env")
+    for f in candidates:
+        if not f.exists():
+            continue
+        for line in f.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+        break
 
 
 _load_dotenv()

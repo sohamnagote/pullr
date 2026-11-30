@@ -40,7 +40,7 @@ def _quiet(fn):
 
 app = FastAPI(title="PULLR", docs_url=None, redoc_url=None, openapi_url=None)
 WEB = config.ROOT / "web"
-OPEN = ("/api/auth/", "/pub/", "/api/public", "/api/mobile/pair/redeem", "/auth/google/", "/auth/verify", "/brand/", "/assets/", "/webhooks/meta/", "/healthz", "/favicon.ico", "/robots.txt", "/sitemap.xml", "/manifest.json", "/manifest.webmanifest")
+OPEN = ("/api/auth/", "/pub/", "/api/public", "/api/mobile/pair/redeem", "/api/app/shutdown", "/auth/google/", "/auth/verify", "/brand/", "/assets/", "/webhooks/meta/", "/healthz", "/favicon.ico", "/robots.txt", "/sitemap.xml", "/manifest.json", "/manifest.webmanifest")
 PAGES = {"/": "landing.html", "/login": "auth.html", "/signup": "auth.html", "/reset": "reset.html",
          "/privacy": "legal.html", "/terms": "legal.html", "/acceptable-use": "legal.html",
          "/data-deletion": "legal.html"}
@@ -600,9 +600,32 @@ def healthz(request: Request):
     # the job files in another process can't tell: it reads every live recording as already paused.
     if request.client and request.client.host in ("127.0.0.1", "::1") and not request.headers.get("x-forwarded-for"):
         busy = [j for j in jobs.all_jobs() if j["status"] in ("queued", "running")]
-        return {"ok": True, "live": len(live.active()), "videos": len(busy),
+        return {"ok": True, "app": "pullr", "pid": os.getpid(), "port": config.PORT,
+                "live": len(live.active()), "videos": len(busy),
                 "clips_waiting": sum(1 for j in jobs.all_jobs() for k in j.get("clips", []) if k.get("status") in ("queued", "rendering"))}
-    return {"ok": True}
+    return {"ok": True, "app": "pullr"}
+
+
+@app.post("/api/app/shutdown")
+def app_shutdown(request: Request):
+    """Graceful localhost-only shutdown endpoint for the PULLR Windows desktop launcher."""
+    if not (request.client and request.client.host in ("127.0.0.1", "::1") and not request.headers.get("x-forwarded-for")):
+        raise HTTPException(403, "Localhost only")
+    expected = os.environ.get("PULLR_CONTROL_TOKEN", "").strip()
+    if expected:
+        got = (request.headers.get("x-pullr-token") or "").strip()
+        if got != expected:
+            raise HTTPException(403, "Invalid control token")
+    import signal
+    import threading
+    def _stop():
+        time.sleep(0.15)
+        try:
+            os.kill(os.getpid(), signal.SIGTERM)
+        except Exception:
+            os._exit(0)
+    threading.Thread(target=_stop, daemon=True).start()
+    return {"ok": True, "stopping": True, "pid": os.getpid()}
 
 
 @app.get("/brand/{name}")
@@ -621,9 +644,10 @@ def asset(name: str):
 
 @app.get("/favicon.ico")
 def favicon():
-    ico_path = WEB / "brand" / "peakcut.ico"
-    if ico_path.is_file():
-        return FileResponse(ico_path, media_type="image/x-icon", headers={"Cache-Control": "public, max-age=604800"})
+    for name in ("pullr.ico", "peakcut.ico"):
+        ico_path = WEB / "brand" / name
+        if ico_path.is_file():
+            return FileResponse(ico_path, media_type="image/x-icon", headers={"Cache-Control": "public, max-age=604800"})
     return RedirectResponse("/brand/favicon.svg", 308)
 
 
@@ -3597,7 +3621,7 @@ def _wait_for_port(seconds: int = 40):
 def main():
     if os.environ.pop("PEAKCUT_RESTARTING", ""):
         _wait_for_port()
-    print(f"\n  PeakCut is running:  {config.PUBLIC_URL}\n")
+    print(f"\n  PULLR is running:  {config.PUBLIC_URL}\n")
     if not config.ACCOUNTS and (config.HTTPS or config.HOST not in ("127.0.0.1", "localhost", "::1")):
         print("  Sign-in is off, so anyone who can reach this address can use PeakCut and its AI key.\n"
               "  On a server other people can reach, set PEAKCUT_ACCOUNTS=1 in .env.\n", flush=True)

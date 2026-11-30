@@ -47,3 +47,7 @@ mobile/android/local.properties
 *.aab
 *.keystore
 *.jks
+
+# ---- Desktop build outputs
+dist/
+*.exe

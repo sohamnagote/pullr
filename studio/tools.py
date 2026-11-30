@@ -11,20 +11,21 @@ import time
 from pathlib import Path
 
 NEEDED = ("ffmpeg", "ffprobe")
-HELP = ("PeakCut needs ffmpeg to work on video, and it isn't installed on this computer yet. "
+HELP = ("PULLR needs ffmpeg to work on video, and it isn't installed on this computer yet. "
         + ("Open a terminal and run:  winget install Gyan.FFmpeg" if sys.platform == "win32" else
            "Run:  brew install ffmpeg" if sys.platform == "darwin" else "Run:  sudo apt install ffmpeg")
-        + "  Then close PeakCut and start it again.")
+        + "  Then close PULLR and start it again.")
 _seen = {"at": 0.0, "missing": list(NEEDED)}
 
 
 def _places() -> list:
     """Folders ffmpeg is usually installed into, for when it is not on the PATH of this running program."""
     root = Path(__file__).resolve().parent.parent
-    out = [root / "ffmpeg" / "bin", root / "bin", root]
+    out = [root / "ffmpeg" / "bin", root / "bin", root, root.parent / "runtime" / "ffmpeg"]
     env = os.environ.get
-    if env("PEAKCUT_FFMPEG_DIR"):                    # the folder that holds ffmpeg, if it lives somewhere unusual
-        out.insert(0, Path(env("PEAKCUT_FFMPEG_DIR")))
+    for var in ("PULLR_FFMPEG_DIR", "PEAKCUT_FFMPEG_DIR"):
+        if env(var):
+            out.insert(0, Path(env(var)))
     if sys.platform == "win32":
         local = Path(env("LOCALAPPDATA") or "")
         if str(local) not in ("", "."):
