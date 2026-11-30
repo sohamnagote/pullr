@@ -258,8 +258,20 @@ def verify_model(lang: str, force: bool = False) -> dict:
                 "error": w_check["error"],
                 "path": w_check["path"]
             }
+        elif not force:
+            # Fast disk verification for UI listing; full inference dry-run only when force=True
+            sb = w_check.get("size_bytes", 0)
+            res = {
+                "state": "ready",
+                "installed": True,
+                "size_bytes": sb,
+                "size_display": f"{sb / (1024 * 1024):.1f} MB",
+                "error": "",
+                "path": w_check["path"],
+                "engine": "whisper",
+            }
         else:
-            # Test actual loadability using faster_whisper
+            # Test actual loadability using faster_whisper when explicitly requested
             try:
                 from . import engine_transcribe
                 # Test model loading on cpu int8 to guarantee integrity

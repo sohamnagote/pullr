@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PeakCut Mobile</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <header class="m-top">
+    <div class="m-brand"><span class="m-dot"></span><b>PeakCut</b><small id="connBadge">Not paired</small></div>
+    <button class="m-btn ghost" id="themeBtn" aria-label="Toggle theme">Theme</button>
+  </header>
+
+  <main id="mMain" class="m-main"></main>
+
+  <nav class="m-nav" id="mNav">
+    <button data-tab="videos" class="on">Clips</button>
+    <button data-tab="add">New Video</button>
+    <button data-tab="pair">Pairing</button>
+  </nav>
+</div>
+
+<dialog id="mClipDlg" class="m-dlg"></dialog>
+<div id="mToast" class="m-toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

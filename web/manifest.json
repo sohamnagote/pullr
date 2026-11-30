@@ -1,14 +1,20 @@
 {
-  "name": "PeakCut - Personal AI Clipping Workstation",
-  "short_name": "PeakCut",
-  "description": "Personal AI clipping workstation for creators, podcasts, and streams.",
+  "name": "PULLR - AI Video Clipping Studio",
+  "short_name": "PULLR",
+  "description": "Precision AI video clipping, captioning, and live recording studio.",
   "start_url": "/app/videos",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#130E0A",
-  "theme_color": "#FF8B33",
+  "background_color": "#090A0D",
+  "theme_color": "#B8FF2E",
   "icons": [
+    {
+      "src": "/brand/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
     {
       "src": "/brand/icon-192.png",
       "sizes": "192x192",
@@ -20,12 +26,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
-    },
-    {
-      "src": "/brand/favicon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
     }
   ]
 }

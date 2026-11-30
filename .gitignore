@@ -35,3 +35,15 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+
+# ---- Node / Android build artifacts
+node_modules/
+mobile/node_modules/
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks

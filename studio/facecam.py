@@ -71,6 +71,45 @@ def _frames(path: str | Path, count: int = MAX_FRAMES) -> np.ndarray:
     return np.frombuffer(raw[:n * size], dtype=np.uint8).reshape(n, H, W)
 
 
+def speaker_crop_x(src_path: str | Path, start: float, end: float, src_w: int, src_h: int) -> float | None:
+    """Detect dominant speaker face horizontal center (0.0..1.0) across the clip span for 9:16 smart crop."""
+    try:
+        import cv2
+        cascade_path = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+        if not cascade_path.is_file():
+            return None
+        det = cv2.CascadeClassifier(str(cascade_path))
+        dur = max(1.0, float(end) - float(start))
+        n_samples = 6
+        rate = n_samples / dur
+        proc = subprocess.run(
+            ["ffmpeg", "-v", "error", "-ss", f"{max(0.0, float(start)):.2f}", "-t", f"{dur:.2f}",
+             "-i", str(src_path), "-vf", f"fps={rate:.4f},scale=320:-2,format=gray",
+             "-frames:v", str(n_samples), "-f", "rawvideo", "-"],
+            capture_output=True, timeout=30,
+        )
+        raw = proc.stdout or b""
+        sw = 320
+        sh = max(2, int(round(320 * (src_h / max(1, src_w)) / 2)) * 2)
+        frame_bytes = sw * sh
+        n = len(raw) // frame_bytes
+        if n < 1:
+            return None
+        xs = []
+        for i in range(n):
+            frame = np.frombuffer(raw[i * frame_bytes:(i + 1) * frame_bytes], dtype=np.uint8).reshape(sh, sw)
+            faces = det.detectMultiScale(frame, scaleFactor=1.15, minNeighbors=4, minSize=(24, 24))
+            if len(faces):
+                # Prefer largest detected face in frame
+                fx, _fy, fw, fh = max(faces, key=lambda b: int(b[2]) * int(b[3]))
+                xs.append((fx + fw / 2.0) / sw)
+        if not xs:
+            return None
+        return float(np.median(xs))
+    except Exception:
+        return None
+
+
 def _duration(path: str | Path) -> float:
     try:
         proc = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",

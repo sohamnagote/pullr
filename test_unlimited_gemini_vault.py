@@ -34,6 +34,9 @@ class TestUnlimitedGeminiVault(unittest.TestCase):
         cls.orig_mon_file = gemini_store.MONITOR_FILE
         cls.orig_hist_file = gemini_store.HISTORY_FILE
 
+        cls.orig_start_mon = gemini_store.GeminiKeyVault._start_monitor_thread
+        gemini_store.GeminiKeyVault._start_monitor_thread = lambda self: None
+
         cls.test_dir = Path(tempfile.mkdtemp(prefix="peakcut_gemini_test_"))
         gemini_store.DATA_DIR = cls.test_dir
         gemini_store.VAULT_FILE = cls.test_dir / "gemini_vault.bin"
@@ -52,6 +55,7 @@ class TestUnlimitedGeminiVault(unittest.TestCase):
         gemini_store.META_FILE = cls.orig_meta_file
         gemini_store.MONITOR_FILE = cls.orig_mon_file
         gemini_store.HISTORY_FILE = cls.orig_hist_file
+        gemini_store.GeminiKeyVault._start_monitor_thread = cls.orig_start_mon
 
     def setUp(self):
         # Reset vault instance for fresh test state
@@ -176,6 +180,11 @@ class TestUnlimitedGeminiVault(unittest.TestCase):
         self.assertEqual(del_count, 3)
         self.assertEqual(self.vault.list_keys()["total"], 2)
 
+    def tearDown(self):
+        if hasattr(self, "vault") and self.vault:
+            self.vault._stop_monitor.set()
+        gemini_store._vault_instance = None
+
     def test_08_restart_persistence(self):
         """Simulate complete server restart and confirm all keys reload securely."""
         for i in range(12):
@@ -183,12 +192,15 @@ class TestUnlimitedGeminiVault(unittest.TestCase):
 
         # Instantiate a brand new vault reading from the same files
         restarted_vault = gemini_store.GeminiKeyVault()
-        loaded = restarted_vault.list_keys()["keys"]
-        self.assertEqual(len(loaded), 12)
-        # Check that decrypted secrets are available in memory
-        eligible = restarted_vault.get_eligible_keys()
-        self.assertEqual(len(eligible), 12)
-        self.assertTrue(eligible[0][1].startswith("AIzaSyPersist_"))
+        try:
+            loaded = restarted_vault.list_keys()["keys"]
+            self.assertEqual(len(loaded), 12)
+            # Check that decrypted secrets are available in memory
+            eligible = restarted_vault.get_eligible_keys()
+            self.assertEqual(len(eligible), 12)
+            self.assertTrue(eligible[0][1].startswith("AIzaSyPersist_"))
+        finally:
+            restarted_vault._stop_monitor.set()
 
 
 if __name__ == "__main__":

@@ -42,12 +42,40 @@ def _dir() -> Path:
     return d
 
 
+def _enc_tok(v: str) -> str:
+    if not v or v.startswith("DPAPI:"):
+        return v
+    try:
+        from . import gemini_store
+        raw = gemini_store._encrypt_dpapi(v.encode("utf-8"))
+        return "DPAPI:" + base64.b64encode(raw).decode("ascii")
+    except Exception:
+        return v
+
+
+def _dec_tok(v: str) -> str:
+    if not v or not v.startswith("DPAPI:"):
+        return v
+    try:
+        from . import gemini_store
+        raw = base64.b64decode(v[6:])
+        return gemini_store._decrypt_dpapi(raw).decode("utf-8")
+    except Exception:
+        return v
+
+
 def _read(name, default):
     f = _dir() / name
     if not f.exists():
         return default
     try:
-        return json.loads(f.read_text(encoding="utf-8"))
+        data = json.loads(f.read_text(encoding="utf-8"))
+        if name == "accounts.json" and isinstance(data, list):
+            for a in data:
+                for k in ("token", "access_token", "refresh_token"):
+                    if isinstance(a.get(k), str):
+                        a[k] = _dec_tok(a[k])
+        return data
     except ValueError:
         return default
 
@@ -55,8 +83,17 @@ def _read(name, default):
 def _write(name, data):
     with _lock:
         d = _dir()
+        out = data
+        if name == "accounts.json" and isinstance(data, list):
+            out = []
+            for a in data:
+                c = dict(a)
+                for k in ("token", "access_token", "refresh_token"):
+                    if isinstance(c.get(k), str) and c[k]:
+                        c[k] = _enc_tok(c[k])
+                out.append(c)
         tmp = d / (name + ".tmp")
-        tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        tmp.write_text(json.dumps(out, indent=1), encoding="utf-8")
         try:
             tmp.chmod(0o600)                 # these hold posting tokens: readable by the app only
         except OSError:
@@ -102,6 +139,10 @@ def app_keys(name: str) -> tuple:
         return saved["id"], saved["secret"]
     if name == "google":
         return config.google_client()
+    if name == "instagram":
+        cid = (config.env("INSTAGRAM_APP_ID") or config.env("PEAKCUT_IG_APP_ID") or "").strip()
+        sec = (config.env("INSTAGRAM_APP_SECRET") or config.env("PEAKCUT_IG_APP_SECRET") or "").strip()
+        return cid, sec
     _l1, _l2, id_env, secret_env = APPS[name]
     return (config.env(id_env) or "").strip(), (config.env(secret_env) or "").strip()
 
@@ -124,6 +165,10 @@ def can_connect(platform: str) -> bool:
 
 
 def redirect_for(platform: str) -> str:
+    if platform == "instagram":
+        custom = (config.env("INSTAGRAM_REDIRECT_URI") or "").strip()
+        if custom:
+            return custom
     return f"{config.PUBLIC_URL}/oauth/{platform}/callback"
 
 
@@ -134,10 +179,11 @@ def apps_public() -> dict:
         cid, secret = app_keys(name)
         out[platform] = {"ready": bool(cid and secret), "id_label": APPS[name][0], "secret_label": APPS[name][1],
                          "id_hint": cid[:6] + "…" if len(cid) > 10 else cid, "redirect": redirect_for(platform),
-                         "https": config.PUBLIC_URL.startswith("https://"),
+                         "https": redirect_for(platform).startswith("https://"),
                          "from_dashboard": bool((_apps_saved().get(name) or {}).get("id")), "open": app_open(platform)}
-    out["instagram"].update(config_label="Login configuration ID (Facebook login, newer Meta apps)", facebook=bool(ig_config()),
-                            config_hint=ig_config()[:6] + "…" if len(ig_config()) > 10 else ig_config())
+    if ig_config():
+        out["instagram"].update(config_label="Login configuration ID (Facebook login, legacy)", facebook=True,
+                                config_hint=ig_config()[:6] + "…" if len(ig_config()) > 10 else ig_config())
     return out
 
 
@@ -208,8 +254,9 @@ def connect_url(platform: str) -> str:
             "client_id": cid, "config_id": ig_config(), "display": "popup", "override_default_response_type": "true",
             "redirect_uri": redirect, "response_type": "code", "state": state, "prompt": "login"})
     if platform == "instagram":
-        return "https://www.instagram.com/oauth/authorize?" + urlencode({
-            "client_id": cid, "redirect_uri": redirect, "response_type": "code", "scope": IG_SCOPES, "state": state})
+        return "https://api.instagram.com/oauth/authorize?" + urlencode({
+            "client_id": cid, "redirect_uri": redirect, "response_type": "code",
+            "scope": IG_SCOPES, "state": state, "enable_fb_login": "false"})
     return "https://www.tiktok.com/v2/auth/authorize/?" + urlencode({
         "client_key": cid, "redirect_uri": redirect, "response_type": "code", "scope": TT_SCOPES, "state": state})
 
@@ -310,7 +357,8 @@ def get(aid):
 
 def list_accounts() -> list:
     return [{"id": a["id"], "platform": a["platform"], "label": PLATFORM_NAMES[a["platform"]], "name": a["name"],
-             "added": a["added"], "detail": a.get("detail", "")} for a in _all()]
+             "added": a["added"], "detail": a.get("detail", ""), "picture": a.get("picture", ""),
+             "expired": bool(a.get("expires") and a["expires"] < time.time())} for a in _all()]
 
 
 def _put(acc):
@@ -597,16 +645,20 @@ def _instagram_finish(code: str) -> dict:
     long = _check(httpx.get(f"{IG}/access_token", params={"grant_type": "ig_exchange_token", "client_secret": secret,
                                                          "access_token": short["access_token"]}, timeout=30),
                   "Keeping the Instagram sign-in").json()
-    return _instagram_save(long["access_token"])
+    return _instagram_save(long["access_token"], expires_in=int(long.get("expires_in", 5184000)))
 
 
-def _instagram_save(token: str) -> dict:
-    me = _check(httpx.get(f"{IG}/me", params={"fields": "user_id,username,account_type"},
+def _instagram_save(token: str, expires_in: int = 5184000) -> dict:
+    me = _check(httpx.get(f"{IG}/me", params={"fields": "user_id,username,account_type,profile_picture_url"},
                           headers={"Authorization": f"Bearer {token}"}, timeout=30), "Reading the Instagram account").json()
-    kind = str(me.get("account_type") or "")
+    kind = str(me.get("account_type") or "").upper()
+    if kind == "PERSONAL":
+        raise ValueError("Personal Instagram accounts cannot publish Reels via the official API. Switch to a Creator or Business account in Instagram → Settings → Account type and tools, then connect again.")
     acc = {"id": f"ig_{me['user_id']}", "platform": "instagram", "name": "@" + me["username"], "added": time.time(),
            "user_id": str(me["user_id"]), "token": token, "token_time": time.time(),
-           "detail": {"BUSINESS": "Business account", "MEDIA_CREATOR": "Creator account"}.get(kind.upper(), "")}
+           "expires": time.time() + max(3600, int(expires_in or 5184000)),
+           "picture": str(me.get("profile_picture_url") or ""),
+           "detail": {"BUSINESS": "Business account", "MEDIA_CREATOR": "Creator account"}.get(kind, "")}
     _put(acc)
     return acc
 
@@ -629,14 +681,18 @@ def _ig_token(acc) -> str:
             except Exception:  # noqa: BLE001 - keep using the current token until it truly expires
                 pass
         return acc["token"]
+    if acc.get("expires") and acc["expires"] < time.time():
+        raise RuntimeError("Instagram access token expired. Please click Reconnect in Settings → Connected apps.")
     if time.time() - acc.get("token_time", 0) > 7 * 86400:  # tokens last 60 days; refresh weekly
         try:
             r = _check(httpx.get(f"{IG}/refresh_access_token", params={"grant_type": "ig_refresh_token"},
                                  headers={"Authorization": f"Bearer {acc['token']}"}, timeout=30), "Refreshing").json()
-            acc.update(token=r["access_token"], token_time=time.time())
+            acc.update(token=r["access_token"], token_time=time.time(),
+                       expires=time.time() + int(r.get("expires_in", 5184000)))
             _put(acc)
-        except Exception:  # noqa: BLE001 - keep using the current token until it truly expires
-            pass
+        except Exception as e:  # noqa: BLE001
+            if "190" in str(e) or "401" in str(e) or "expired" in str(e).lower():
+                raise RuntimeError("Instagram session expired or was revoked. Please click Reconnect in Settings → Connected apps.") from e
     return acc["token"]
 
 

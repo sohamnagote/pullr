@@ -208,17 +208,27 @@ def live_now(platform: str, url: str) -> dict:
     path = urlparse(url).path.strip("/").split("/")
     if platform == "Kick":
         slug = path[0]
-        _, raw = _get(f"https://kick.com/api/v2/channels/{slug}", "application/json")
-        ls = json.loads(raw).get("livestream")
-        if not ls:
-            return off
-        started = None
         try:
-            import calendar
-            started = calendar.timegm(time.strptime(ls.get("start_time") or ls.get("created_at"), "%Y-%m-%d %H:%M:%S"))
+            _, raw = _get(f"https://kick.com/api/v2/channels/{slug}", "application/json")
+            ls = json.loads(raw).get("livestream")
+            if not ls:
+                return off
+            started = None
+            try:
+                import calendar
+                started = calendar.timegm(time.strptime(ls.get("start_time") or ls.get("created_at"), "%Y-%m-%d %H:%M:%S"))
+            except Exception:
+                pass
+            return {"live": True, "viewers": ls.get("viewer_count"), "title": ls.get("session_title") or "", "started": started, "embed": slug}
         except Exception:
-            pass
-        return {"live": True, "viewers": ls.get("viewer_count"), "title": ls.get("session_title") or "", "started": started, "embed": slug}
+            try:
+                i = _ydl_info(url)
+                if i.get("is_live") or i.get("live_status") == "is_live":
+                    return {"live": True, "viewers": i.get("concurrent_view_count"), "title": _no_date(i.get("title")),
+                            "started": i.get("timestamp"), "embed": slug}
+            except Exception:
+                pass
+            return off
     if platform == "YouTube":
         base = re.sub(r"/(live|videos|streams|featured)$", "", url)
         _, raw = _get(base + "/live")

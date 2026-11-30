@@ -19,62 +19,113 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # through each address in PEAKCUT_YT_PROXIES, if you set any (optional: proxies of your own, comma-separated). A way
 # that was refused is skipped for a few minutes. Only when every way is refused is the link turned away, with a
 # clear message. Saved YouTube cookies (Settings, Connected apps) are sent on every way.
-YT_PAUSE = 600
+YT_PAUSE = 120
 _yt_refused_until = 0.0
 _ROUTE_REFUSED: dict = {}           # route name -> refused until
 _ROUTE_LAST = ""                    # the last route that worked: tried first next time
 
 
 def _routes() -> list:
-    out = [("direct", {}), ("apps", {"extractor_args": {"youtube": {"player_client": ["web_safari", "mweb", "android_vr"]}}})]
+    out = [("direct", {}), ("apps", {"extractor_args": {"youtube": {"player_client": ["tv", "web_safari", "mweb"]}}})]
     for n, p in enumerate(config.YT_PROXIES):
         out.append((f"via{n}", {"proxy": p}))
-        out.append((f"via{n}-apps", {"proxy": p, "extractor_args": {"youtube": {"player_client": ["web_safari", "mweb", "android_vr"]}}}))
+        out.append((f"via{n}-apps", {"proxy": p, "extractor_args": {"youtube": {"player_client": ["tv", "web_safari", "mweb"]}}}))
     if _ROUTE_LAST:
         out.sort(key=lambda r: r[0] != _ROUTE_LAST)
     return out
 
 
-def _yt(url, work):
-    """work(extra yt-dlp options) for a link. For YouTube, every route is tried in turn until one is not refused."""
-    global _yt_refused_until, _ROUTE_LAST
-    if not is_youtube(url):
-        return work({})
-    check_youtube(url)
-    now = time.time()
-    tried = 0
-    for name, extra in _routes():
-        if _ROUTE_REFUSED.get(name, 0) > now:
-            continue
-        tried += 1
-        try:
-            try:
-                got = work(extra)
-            except Exception as e:  # noqa: BLE001 - one refused download is often a hiccup: once more, on fresh links
-                if not _DATA_REFUSED.search(str(e)) or _BOT_CHECK.search(str(e)):
-                    raise
-                time.sleep(3)
-                got = work(extra)
-        except Exception as e:  # noqa: BLE001
-            if _BOT_CHECK.search(str(e)) or _DATA_REFUSED.search(str(e)) or (extra.get("proxy") and _PROXY_DOWN.search(str(e))):
-                _ROUTE_REFUSED[name] = time.time() + YT_PAUSE
-                continue
-            raise
-        _ROUTE_LAST = name
-        return got
-    # every way is refused right now: turn YouTube links away for a little while instead of each one waiting to fail
-    _yt_refused_until = time.time() + (YT_PAUSE if tried else 60)
-    raise YouTubeBlocked(YT_BLOCKED)
-
-
+_PRIVATE_VIDEO = re.compile(r"private video|this video is private", re.I)
+_UNAVAILABLE_VIDEO = re.compile(
+    r"video unavailable|this video is unavailable|this video has been removed|account associated with this video has been terminated|"
+    r"does not exist|copyright|blocked it in your country|not available in your country|"
+    r"members-only|join this channel|premieres in|live event will begin",
+    re.I,
+)
+_AGE_RESTRICTED = re.compile(r"confirm your age|age-restricted|age restricted", re.I)
+_RATE_LIMITED = re.compile(r"HTTP Error 429|Too Many Requests|rate limit", re.I)
+_NETWORK_ERR = re.compile(
+    r"timed out|timeout|ConnectionError|ConnectionReset|IncompleteRead|RemoteDisconnected|"
+    r"urlopen error|SSLError|NameResolutionError|Failed to resolve|getaddrinfo failed|TransportError|"
+    r"Temporary failure in name resolution|Network is unreachable|EOF occurred",
+    re.I,
+)
+_FFMPEG_ERR = re.compile(r"ffmpeg exited with code (?!8\b)|Postprocessing|Conversion failed|Error opening output|Invalid data found", re.I)
 _PROXY_DOWN = re.compile(r"Unable to connect to proxy|ProxyError|Tunnel connection failed|Connection refused", re.I)
 YT_BLOCKED = ("YouTube isn't letting PeakCut download videos right now. Upload the video file instead, or use a "
               "Twitch or Kick link. An admin can fix this by adding YouTube cookies under Settings, Connected apps. "
               "YouTube links will be tried again in a few minutes.")
 _BOT_CHECK = re.compile(r"not a bot|confirm you.?re not|sign in to confirm(?! your age)", re.I)
-# YouTube can also hand over the page and then refuse the video itself ("unable to download video data:
-# HTTP Error 403: Forbidden"): that is a refusal too, so the next way is tried
-_DATA_REFUSED = re.compile(r"HTTP Error 403|403: Forbidden|ffmpeg exited with code 8", re.I)   # a stretch of a video comes through ffmpeg, which reports the same refusal this way
+_DATA_REFUSED = re.compile(r"HTTP Error 403|403: Forbidden|ffmpeg exited with code 8", re.I)
+
+
+def _classify_yt_error(err: Exception) -> tuple[str, str]:
+    """Return (kind, user_message) for a YouTube download/extraction error."""
+    msg = str(err)
+    if _PRIVATE_VIDEO.search(msg):
+        return "private", "This YouTube video is private and cannot be downloaded."
+    if _AGE_RESTRICTED.search(msg):
+        return "age", "This YouTube video is age-restricted. Add signed-in YouTube cookies under Settings → Connected apps."
+    if _UNAVAILABLE_VIDEO.search(msg):
+        return "unavailable", "This YouTube video is unavailable, removed, region-locked, or members-only."
+    if _BOT_CHECK.search(msg):
+        return "bot", YT_BLOCKED
+    if _RATE_LIMITED.search(msg):
+        return "rate_limit", "YouTube rate-limited requests temporarily (HTTP 429). Wait a moment and press Retry."
+    if _DATA_REFUSED.search(msg):
+        return "forbidden", "YouTube refused the video stream (HTTP 403 Forbidden). Press Retry, or add YouTube cookies under Settings → Connected apps."
+    if _NETWORK_ERR.search(msg):
+        return "network", "Network connection was interrupted while reaching YouTube. Check your connection and press Retry."
+    if _FFMPEG_ERR.search(msg):
+        return "ffmpeg", "FFmpeg failed while downloading or merging the video stream. Press Retry to try again."
+    return "extract", f"YouTube download failed: {msg[:220]}"
+
+
+def _yt(url, work):
+    """work(extra yt-dlp options) for a link. For YouTube, handles retries, backoff, and route fallback."""
+    global _yt_refused_until, _ROUTE_LAST
+    if not is_youtube(url):
+        return work({})
+    check_youtube(url)
+    now = time.time()
+    last_kind, last_msg, last_err = "extract", "", None
+    saw_bot_check = False
+    for name, extra in _routes():
+        if _ROUTE_REFUSED.get(name, 0) > now:
+            continue
+        for attempt, delay in enumerate((0, 2, 5)):
+            if delay:
+                time.sleep(delay)
+            try:
+                got = work(extra)
+                _ROUTE_LAST = name
+                _yt_refused_until = 0.0
+                return got
+            except Exception as e:  # noqa: BLE001
+                last_err = e
+                kind, msg = _classify_yt_error(e)
+                last_kind, last_msg = kind, msg
+                if kind in ("private", "age", "unavailable"):
+                    raise RuntimeError(msg) from e
+                if extra.get("proxy") and _PROXY_DOWN.search(str(e)):
+                    _ROUTE_REFUSED[name] = time.time() + YT_PAUSE
+                    break
+                if kind == "bot":
+                    saw_bot_check = True
+                    _ROUTE_REFUSED[name] = time.time() + YT_PAUSE
+                    break
+                if kind in ("network", "rate_limit", "forbidden") and attempt < 2:
+                    continue
+                if kind == "forbidden":
+                    _ROUTE_REFUSED[name] = time.time() + 60
+                    break
+                raise RuntimeError(msg) from e
+    if saw_bot_check:
+        _yt_refused_until = time.time() + YT_PAUSE
+        raise YouTubeBlocked(YT_BLOCKED) from last_err
+    if last_kind == "forbidden":
+        raise YouTubeBlocked(last_msg) from last_err
+    raise RuntimeError(last_msg or "YouTube download failed. Press Retry to try again.") from last_err   # a stretch of a video comes through ffmpeg, which reports the same refusal this way
 
 
 class YouTubeBlocked(RuntimeError):
@@ -131,9 +182,35 @@ class _Quiet:
     def error(self, m): pass
 
 
+def _cookie_meta_path() -> Path:
+    return config.YT_COOKIES.with_suffix(".meta.json")
+
+
+def cookies_enabled() -> bool:
+    """Whether saved YouTube cookies are currently enabled."""
+    if not config.YT_COOKIES.is_file():
+        return False
+    meta = _cookie_meta_path()
+    if meta.is_file():
+        try:
+            return bool(json.loads(meta.read_text(encoding="utf-8")).get("enabled", True))
+        except (OSError, ValueError):
+            return True
+    return True
+
+
+def set_cookies_enabled(enabled: bool):
+    meta = _cookie_meta_path()
+    if not config.YT_COOKIES.is_file():
+        meta.unlink(missing_ok=True)
+        return
+    data = {"enabled": bool(enabled), "updated": int(config.YT_COOKIES.stat().st_mtime)}
+    meta.write_text(json.dumps(data), encoding="utf-8")
+
+
 def cookie_opts() -> dict:
-    """The YouTube cookies an admin saved (Settings, Connected apps), if any. yt-dlp only sends them to YouTube."""
-    return {"cookiefile": str(config.YT_COOKIES)} if config.YT_COOKIES.is_file() else {}
+    """The YouTube cookies an admin saved (Settings, Connected apps), if enabled. yt-dlp only sends them to YouTube."""
+    return {"cookiefile": str(config.YT_COOKIES)} if cookies_enabled() else {}
 
 
 def _js_opts() -> dict:
@@ -148,6 +225,7 @@ def _js_opts() -> dict:
 
 
 def _ydl(opts):
+    import os
     import yt_dlp
     # a channel or playlist link is answered as "a list" straight away, never walked video by video
     base = {
@@ -157,12 +235,17 @@ def _ydl(opts):
         "logger": _Quiet(),
         "extract_flat": "in_playlist",
         "playlistend": 1,
-        "socket_timeout": 30,
-        "concurrent_fragment_downloads": 4,
+        "socket_timeout": 20,
+        "retries": 3,
+        "fragment_retries": 3,
+        "continuedl": True,
+        "concurrent_fragment_downloads": 16,
         **_js_opts(),
         **cookie_opts(),
         **opts,
     }
+    if not base.get("proxy") and os.environ.get("PEAKCUT_YT_IPV4", "1") != "0":
+        base.setdefault("source_address", "0.0.0.0")
     return yt_dlp.YoutubeDL(base)
 
 
@@ -340,38 +423,74 @@ def save_thumb(job_dir: Path, url: str = "", video: Path = None) -> bool:
     return False
 
 
-def download_audio(url: str, job_dir: Path, on_progress=None) -> Path:
-    """Audio only: a few seconds even for long videos, and all the AI needs to pick clips."""
+def _progress_hook(on_progress=None, on_status=None):
+    from . import performance
     def hook(d):
-        total = d.get("total_bytes") or d.get("total_bytes_estimate")
-        if on_progress and d.get("status") == "downloading" and total:
-            on_progress(d.get("downloaded_bytes", 0) / total)
+        if d.get("status") != "downloading":
+            return
+        total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+        dl = d.get("downloaded_bytes") or 0
+        spd = float(d.get("speed") or 0.0)
+        if spd > 0:
+            performance.set_network_speed(spd)
+        frac = (dl / total) if total else 0.0
+        if on_progress and total:
+            on_progress(frac)
+        if on_status:
+            on_status(frac, spd, dl, total)
+    return hook
+
+
+def _verify_audio(path: Path) -> Path:
+    if not path.is_file() or path.stat().st_size < 1024:
+        raise RuntimeError("Downloaded audio file is empty or incomplete.")
+    out = run(["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", str(path)])
+    data = json.loads(out)
+    if not any(s.get("codec_type") == "audio" for s in data.get("streams") or []):
+        raise RuntimeError("Downloaded audio file has no valid audio stream.")
+    return path
+
+
+def _verify_video(path: Path) -> Path:
+    if not path.is_file() or path.stat().st_size < 1024:
+        raise RuntimeError("Downloaded video file is empty or incomplete.")
+    probe(path)
+    return path
+
+
+def download_audio(url: str, job_dir: Path, on_progress=None, on_status=None) -> Path:
+    """Audio only: a few seconds even for long videos, and all the AI needs to pick clips."""
+    hook = _progress_hook(on_progress=on_progress, on_status=on_status)
 
     def work(x):
         with _ydl({"format": "ba[ext=m4a]/ba/worst", "outtmpl": str(job_dir / "audio_src.%(ext)s"),
                    "progress_hooks": [hook], **x}) as ydl:
             ydl.download([url])
     _yt(url, work)
-    return _biggest(job_dir, "audio_src")
+    return _verify_audio(_biggest(job_dir, "audio_src"))
 
 
-def download(url: str, job_dir: Path, height=720) -> Path:
+def download(url: str, job_dir: Path, height=720, on_progress=None, on_status=None) -> Path:
     """The whole video. Used for shorter videos, where this is quicker than fetching pieces."""
+    hook = _progress_hook(on_progress=on_progress, on_status=on_status)
+
     def work(x):
         with _ydl({"format": _video_format(height), "merge_output_format": "mp4",
-                   "outtmpl": str(job_dir / "source.%(ext)s"), **x}) as ydl:
+                   "outtmpl": str(job_dir / "source.%(ext)s"), "progress_hooks": [hook], **x}) as ydl:
             ydl.download([url])
     _yt(url, work)
-    return _biggest(job_dir, "source")
+    return _verify_video(_biggest(job_dir, "source"))
 
 
-def download_section(url: str, out_dir: Path, stem: str, start: float, end: float, height=720, exact=False) -> Path:
+def download_section(url: str, out_dir: Path, stem: str, start: float, end: float, height=720, exact=False,
+                     on_progress=None, on_status=None) -> Path:
     """Just one stretch of the video. The cut lands on a keyframe, so find_offset() pins the true start; with
     exact=True the cut is made at exactly `start` instead (slower), for when there is nothing to match against."""
     from yt_dlp.utils import download_range_func
     out_dir.mkdir(parents=True, exist_ok=True)
+    hook = _progress_hook(on_progress=on_progress, on_status=on_status)
     opts = {"format": _video_format(height), "merge_output_format": "mp4", "outtmpl": str(out_dir / (stem + ".%(ext)s")),
-            "download_ranges": download_range_func(None, [(max(0.0, start), end)])}
+            "download_ranges": download_range_func(None, [(max(0.0, start), end)]), "progress_hooks": [hook]}
     if exact:
         opts["force_keyframes_at_cuts"] = True
 
@@ -379,7 +498,7 @@ def download_section(url: str, out_dir: Path, stem: str, start: float, end: floa
         with _ydl({**opts, **x}) as ydl:
             ydl.download([url])
     _yt(url, work)
-    return _biggest(out_dir, stem)
+    return _verify_video(_biggest(out_dir, stem))
 
 
 def find_offset(full: np.ndarray, part: np.ndarray, expected: float, search=20.0) -> float:
@@ -415,7 +534,7 @@ def probe(path: Path) -> dict:
 def extract_audio(src: Path, wav: Path):
     # first_pts=0 pads any gap before the audio starts, so second 0 of the wav is second 0 of the file
     # -t: never more audio than the longest video allowed, whatever the file claims about itself
-    run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-t", str(int(config.MAX_VIDEO_HOURS * 3600) + 60),
+    run(["ffmpeg", "-y", "-v", "error", "-threads", "0", "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-t", str(int(config.MAX_VIDEO_HOURS * 3600) + 60),
          "-af", "aresample=async=1:first_pts=0", "-c:a", "pcm_s16le", str(wav)])
 
 

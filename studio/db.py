@@ -111,9 +111,164 @@ admin_log = sa.Table(                                                         # 
     sa.Column("detail", sa.String(300), nullable=False, server_default=""),
 )
 
+job_records = sa.Table(
+    "job_records", meta,
+    sa.Column("id", sa.String(80), primary_key=True),
+    sa.Column("user_id", sa.String(64), nullable=False, index=True),
+    sa.Column("creator_id", sa.String(64), default=""),
+    sa.Column("kind", sa.String(24), default="video"),
+    sa.Column("title", sa.String(256), default=""),
+    sa.Column("status", sa.String(32), default="queued"),
+    sa.Column("campaign_key", sa.String(64), default=""),
+    sa.Column("captions_enabled", sa.Boolean, default=True),
+    sa.Column("options_json", sa.Text, default="{}"),
+    sa.Column("created_at", sa.Float, default=0.0),
+    sa.Column("updated_at", sa.Float, default=0.0),
+)
+
+campaign_requirements = sa.Table(
+    "campaign_requirements", meta,
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("user_id", sa.String(64), nullable=False, index=True),
+    sa.Column("scope_type", sa.String(24), nullable=False, index=True),
+    sa.Column("scope_id", sa.String(80), nullable=False, index=True),
+    sa.Column("req_type", sa.String(40), nullable=False),
+    sa.Column("title", sa.String(160), nullable=False),
+    sa.Column("description", sa.Text, default=""),
+    sa.Column("rule_json", sa.Text, default="{}"),
+    sa.Column("mandatory", sa.Boolean, default=True),
+    sa.Column("validation_method", sa.String(32), default="transcript"),
+    sa.Column("sort_order", sa.Integer, default=0),
+    sa.Column("created_at", sa.Float, nullable=False),
+    sa.Column("updated_at", sa.Float, nullable=False),
+)
+
+campaign_compliance = sa.Table(
+    "campaign_compliance", meta,
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("job_id", sa.String(80), nullable=False, index=True),
+    sa.Column("clip_id", sa.String(64), nullable=False, index=True),
+    sa.Column("user_id", sa.String(64), nullable=False),
+    sa.Column("req_id", sa.String(64), nullable=False, index=True),
+    sa.Column("req_type", sa.String(40), default=""),
+    sa.Column("title", sa.String(160), default=""),
+    sa.Column("status", sa.String(32), default="needs_manual_review"),
+    sa.Column("evidence", sa.Text, default=""),
+    sa.Column("timestamp_sec", sa.Float, nullable=True),
+    sa.Column("checked_method", sa.String(32), default=""),
+    sa.Column("checked_at", sa.Float, nullable=False),
+)
+
+mobile_devices = sa.Table(
+    "mobile_devices", meta,
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("user_id", sa.String(64), nullable=False, index=True),
+    sa.Column("device_name", sa.String(120), nullable=False),
+    sa.Column("platform", sa.String(32), default="android"),
+    sa.Column("token_hash", sa.String(64), nullable=False, unique=True, index=True),
+    sa.Column("created_at", sa.Float, nullable=False),
+    sa.Column("last_seen_at", sa.Float, nullable=False),
+    sa.Column("revoked_at", sa.Float, nullable=True),
+)
+
+pairing_tokens = sa.Table(
+    "pairing_tokens", meta,
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("user_id", sa.String(64), nullable=False, index=True),
+    sa.Column("code", sa.String(16), nullable=False, index=True),
+    sa.Column("token_hash", sa.String(64), nullable=False, unique=True, index=True),
+    sa.Column("device_label", sa.String(120), default=""),
+    sa.Column("created_at", sa.Float, nullable=False),
+    sa.Column("expires_at", sa.Float, nullable=False),
+    sa.Column("redeemed_at", sa.Float, nullable=True),
+)
+
+caption_instruction_profiles = sa.Table(
+    "caption_instruction_profiles", meta,
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("user_id", sa.String(64), nullable=False, index=True),
+    sa.Column("name", sa.String(120), nullable=False),
+    sa.Column("creator_name", sa.String(120), default=""),
+    sa.Column("instagram_handle", sa.String(80), default=""),
+    sa.Column("youtube_channel", sa.String(120), default=""),
+    sa.Column("youtube_url", sa.String(300), default=""),
+    sa.Column("instagram_url", sa.String(300), default=""),
+    sa.Column("instructions", sa.Text, default=""),
+    sa.Column("include_creator_mention", sa.Boolean, default=True),
+    sa.Column("include_youtube_name", sa.Boolean, default=True),
+    sa.Column("include_instagram_handle", sa.Boolean, default=True),
+    sa.Column("include_hashtags", sa.Boolean, default=True),
+    sa.Column("custom_hashtags", sa.Text, default=""),
+    sa.Column("max_hashtags", sa.Integer, default=5),
+    sa.Column("tone", sa.String(32), default="automatic"),
+    sa.Column("created_at", sa.Float, nullable=False),
+    sa.Column("updated_at", sa.Float, nullable=False),
+)
+
+video_sources = sa.Table(
+    "video_sources", meta,
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("user_id", sa.String(64), nullable=False, index=True),
+    sa.Column("url", sa.String(600), nullable=False, index=True),
+    sa.Column("title", sa.String(300), default=""),
+    sa.Column("platform", sa.String(40), default=""),
+    sa.Column("thumbnail_url", sa.String(600), default=""),
+    sa.Column("local_file_path", sa.Text, default=""),
+    sa.Column("duration", sa.Float, default=0.0),
+    sa.Column("transcript_path", sa.Text, default=""),
+    sa.Column("words_path", sa.Text, default=""),
+    sa.Column("imported_at", sa.Float, nullable=False),
+    sa.Column("last_used_at", sa.Float, nullable=False),
+    sa.Column("clip_count", sa.Integer, default=0),
+    sa.Column("notes", sa.Text, default=""),
+)
+
+clip_batches = sa.Table(
+    "clip_batches", meta,
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("source_id", sa.String(64), nullable=False, index=True),
+    sa.Column("job_id", sa.String(80), nullable=False, index=True),
+    sa.Column("user_id", sa.String(64), nullable=False, index=True),
+    sa.Column("batch_num", sa.Integer, default=1),
+    sa.Column("clip_count", sa.Integer, default=0),
+    sa.Column("created_at", sa.Float, nullable=False),
+    sa.Column("options_json", sa.Text, default="{}"),
+)
+
 
 def init():
     meta.create_all(engine)
+
+
+def sync_job_record(job: dict):
+    """Best-effort upsert of job metadata into SQLite while preserving per-job JSON storage."""
+    import json
+    try:
+        opts = job.get("options") or {}
+        now_t = time.time()
+        vals = {
+            "id": str(job.get("id") or "")[:80],
+            "user_id": str(job.get("user") or "u_local")[:64],
+            "creator_id": str(job.get("creator") or "")[:64],
+            "kind": str(job.get("kind") or "video")[:24],
+            "title": str(job.get("title") or "")[:256],
+            "status": str(job.get("status") or "queued")[:32],
+            "campaign_key": str(job.get("campaign") or "")[:64],
+            "captions_enabled": bool(opts.get("captions", True)),
+            "options_json": json.dumps(opts, separators=(",", ":"))[:4000],
+            "created_at": float(job.get("created") or now_t),
+            "updated_at": now_t,
+        }
+        if not vals["id"]:
+            return
+        with engine.begin() as c:
+            row = c.execute(sa.select(job_records.c.id).where(job_records.c.id == vals["id"])).first()
+            if row:
+                c.execute(job_records.update().where(job_records.c.id == vals["id"]).values(**vals))
+            else:
+                c.execute(job_records.insert().values(**vals))
+    except Exception:
+        pass
 
 
 def now() -> float:

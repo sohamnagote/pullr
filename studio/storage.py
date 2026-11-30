@@ -66,6 +66,75 @@ def pending() -> str:
     return p if p and Path(p).resolve() != config.DATA_DIR.resolve() else ""
 
 
+def temp_stats() -> dict:
+    """Scan temporary folders and orphaned download/render files older than 1 hour."""
+    cutoff = time.time() - 3600
+    total_b, count = 0, 0
+    roots = [config.TMP_DIR]
+    if config.USERS_DIR.is_dir():
+        roots.extend(config.USERS_DIR.glob("*/tmp"))
+    for r in roots:
+        if not r.is_dir():
+            continue
+        for p in r.rglob("*"):
+            if p.is_file():
+                try:
+                    st = p.stat()
+                    if st.st_mtime < cutoff:
+                        total_b += st.st_size
+                        count += 1
+                except OSError:
+                    pass
+    for pat in ("*.part", "*.ytdl"):
+        if config.USERS_DIR.is_dir():
+            for p in config.USERS_DIR.rglob(pat):
+                if p.is_file():
+                    try:
+                        st = p.stat()
+                        if st.st_mtime < cutoff:
+                            total_b += st.st_size
+                            count += 1
+                    except OSError:
+                        pass
+    return {"bytes": total_b, "files": count}
+
+
+def clean_temp() -> dict:
+    """Safely delete stale temporary files and orphaned download fragments."""
+    cutoff = time.time() - 3600
+    freed, removed = 0, 0
+    roots = [config.TMP_DIR]
+    if config.USERS_DIR.is_dir():
+        roots.extend(config.USERS_DIR.glob("*/tmp"))
+    for r in roots:
+        if not r.is_dir():
+            continue
+        for p in list(r.rglob("*")):
+            if p.is_file():
+                try:
+                    st = p.stat()
+                    if st.st_mtime < cutoff:
+                        p.unlink(missing_ok=True)
+                        freed += st.st_size
+                        removed += 1
+                except OSError:
+                    pass
+    for pat in ("*.part", "*.ytdl"):
+        if config.USERS_DIR.is_dir():
+            for p in list(config.USERS_DIR.rglob(pat)):
+                if p.is_file():
+                    try:
+                        st = p.stat()
+                        if st.st_mtime < cutoff:
+                            p.unlink(missing_ok=True)
+                            freed += st.st_size
+                            removed += 1
+                    except OSError:
+                        pass
+    _used["at"] = 0.0
+    return {"freed_bytes": freed, "freed_mb": round(freed / 1e6, 1), "removed": removed}
+
+
 def info(local: bool) -> dict:
     import shutil
     try:
@@ -73,9 +142,11 @@ def info(local: bool) -> dict:
         free, total = u.free / 1e9, u.total / 1e9
     except OSError:
         free, total = 0.0, 0.0
+    tstats = temp_stats()
     return {"path": str(config.DATA_DIR.resolve()), "drive": drive_of(config.DATA_DIR), "free_gb": round(free, 1),
             "total_gb": round(total, 1), "used_gb": round(used_bytes() / 1e9, 2), "min_free_gb": load.MIN_FREE_DISK_GB,
             "full": free < load.MIN_FREE_DISK_GB, "fixed": config.DATA_FROM == "env", "pending": pending(),
+            "reclaimable_mb": round(tstats["bytes"] / 1e6, 1), "reclaimable_files": tstats["files"],
             # opening a folder or showing a "choose folder" window only makes sense on the computer PeakCut runs on
             "local": bool(local)}
 

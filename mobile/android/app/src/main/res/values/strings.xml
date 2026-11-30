@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">PeakCut</string>
+    <string name="title_activity_main">PeakCut</string>
+    <string name="package_name">com.peakcut.mobile</string>
+    <string name="custom_url_scheme">com.peakcut.mobile</string>
+</resources>

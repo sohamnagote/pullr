@@ -82,19 +82,32 @@ class _Quiet:
 
 def resolve(url: str, height: int = 720) -> dict:
     """Ask yt-dlp for the stream's playable address (at most `height`). Raises NotLive if the channel is offline."""
+    import os
     import yt_dlp
-    opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "logger": _Quiet(),
-            "format": f"b[height<={height}]/bv*[height<={height}]+ba/b", **media.cookie_opts()}
+    base_opts = {
+        "quiet": True, "no_warnings": True, "noplaylist": True, "logger": _Quiet(),
+        "format": f"b[height<={height}]/bv*[height<={height}]+ba/b",
+        **media._js_opts(),
+        **media.cookie_opts(),
+    }
+    if os.environ.get("PEAKCUT_YT_IPV4", "1") != "0":
+        base_opts["source_address"] = "0.0.0.0"
     if media.is_youtube(url) and media.youtube_paused():
         raise NotLive(media.YT_BLOCKED)
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=False)
+        if media.is_youtube(url):
+            def _work(extra):
+                with yt_dlp.YoutubeDL({**base_opts, **extra}) as ydl:
+                    return ydl.extract_info(url, download=False)
+            info = media._yt(url, _work)
+        else:
+            with yt_dlp.YoutubeDL(base_opts) as ydl:
+                info = ydl.extract_info(url, download=False)
     except Exception as e:  # noqa: BLE001
         if media.note_refusal(url, e):
             raise NotLive(media.YT_BLOCKED) from e
         raise NotLive(media_safe(e)) from e
-    if not info or not info.get("is_live"):
+    if not info or not (info.get("is_live") or info.get("live_status") == "is_live"):
         raise NotLive("This channel is not live right now.")
     fmts = info.get("requested_formats") or [info]
     title = info.get("title") or ""
@@ -103,8 +116,11 @@ def resolve(url: str, height: int = 720) -> dict:
     urls = [f["url"] for f in fmts if isinstance(f, dict) and f.get("url")]
     if not urls:
         raise NotLive("Could not open the live stream.")
+    hdrs = {}
+    if isinstance(fmts[0], dict) and isinstance(fmts[0].get("http_headers"), dict):
+        hdrs = {str(k): str(v) for k, v in fmts[0]["http_headers"].items() if k and v}
     return {"urls": urls, "title": title, "id": str(info.get("id") or ""),
-            "uploader": info.get("uploader") or info.get("channel") or ""}
+            "uploader": info.get("uploader") or info.get("channel") or "", "headers": hdrs}
 
 
 def active():
@@ -454,11 +470,17 @@ class Session:
                 self.part_starts[self.part] = (self.seg_clock, self.samples)
             p = f"p{self.part:02d}"
             cmd = ["ffmpeg", "-v", "error", "-reconnect", "1", "-reconnect_streamed", "1",
-                   "-reconnect_delay_max", "10"]
+                   "-reconnect_delay_max", "10", "-rw_timeout", "30000000"]
+            hdrs = info.get("headers") or {}
+            hdr_blob = "".join(f"{k}: {v}\r\n" for k, v in hdrs.items() if k.lower() in ("user-agent", "referer", "origin"))
+            use_adskip = config.env("PEAKCUT_ADSKIP", "0") == "1"
             for u in info["urls"]:
+                in_src = adskip.url(u) if use_adskip else u
+                if hdr_blob and not in_src.startswith("http://127.0.0.1:"):
+                    cmd += ["-headers", hdr_blob]
                 # a live list of pieces (HLS) is read from its newest piece, not three back, so the recording (and
                 # "what was just said") runs about 6 s closer to what viewers see
-                cmd += (["-live_start_index", "-1"] if ".m3u8" in u else []) + ["-i", adskip.url(u)]   # Twitch ads left out (adskip.py)
+                cmd += (["-live_start_index", "-1"] if ".m3u8" in u else []) + ["-i", in_src]
             a_in = "1:a:0" if len(info["urls"]) > 1 else "0:a:0"
             # Pieces are cut by the wall clock (-segment_atclocktime), not by the stream's own clock. Twitch opens with
             # a 30-second ad and then starts the real stream hours ahead on its clock; cutting by that clock, ffmpeg
@@ -482,6 +504,17 @@ class Session:
             got = self._follow(self.part)
             fails = 0 if got > SR * 2 * 20 else fails + 1
             if fails >= 3:
+                if self.samples == 0 and not self.job.get("error"):
+                    err_tail = ""
+                    try:
+                        log_f = self.buf.parent / "ffmpeg.log"
+                        if log_f.is_file():
+                            lines = [ln.strip() for ln in log_f.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip()]
+                            if lines:
+                                err_tail = f" ({lines[-1][:160]})"
+                    except OSError:
+                        pass
+                    self.job["error"] = f"Could not record stream: ffmpeg stopped receiving data{err_tail}"
                 break
             self.stop_flag.wait(3)
 
@@ -657,7 +690,11 @@ class Session:
         if not hurry or n > SR * 24:
             # cut at the quietest moment between 2.5 and 4.5 s, so no word is split; the rest waits for the next pass
             _, cut = next(transcribe._chunks(audio, 2.5, 4.5))
-        words = transcribe.transcribe(audio[:cut], lang=self.job.get("lang") or "en")
+        seg = audio[:cut].astype(np.float32) / 32768.0
+        if len(seg) >= 1600 and float(np.sqrt((seg ** 2).mean())) >= 0.002:
+            words = transcribe.transcribe(audio[:cut], lang=self.job.get("lang") or "en")
+        else:
+            words = []
         off = base / SR
         for w in words:
             w["s"], w["e"] = round(w["s"] + off, 2), round(w["e"] + off, 2)
@@ -1063,7 +1100,7 @@ class Session:
                 self._publish()
                 self._trouble(None)
             except Exception as e:  # noqa: BLE001
-                self.job["ai"]["last_error"] = str(e)[-200:]
+                self.job.setdefault("ai", {})["last_error"] = str(e)[-200:]
                 self._trouble(e)
             # Leaving here must not happen while an AI check is still running: it may still be adding a
             # clip, and cleanup() deletes the buffer that clip is cut from. That is true after a stop as
@@ -1278,7 +1315,7 @@ def start_session(creator: dict, url=None) -> dict:
         raise ValueError("PeakCut is recording as many streams as it can right now. Try again in a little while.")
     if tools.missing():
         raise ValueError(tools.HELP)
-    if lang != fetch_model.DEFAULT and not transcribe.REMOTE and not fetch_model.ready(lang):
+    if lang != fetch_model.DEFAULT and not transcribe.REMOTE and not transcribe.model_ready(lang) and not fetch_model.ready(lang):
         raise ValueError(f"This creator speaks {fetch_model.label(lang)}, and its speech model isn't on this computer "
                          "yet. Add it in Settings → Speech models (an admin can do this), then start recording again.")
     job = jobs.create({"type": "live", "url": url, "name": f"{creator['name']} live"}, {}, enqueue=False,

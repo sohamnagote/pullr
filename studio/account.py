@@ -109,9 +109,10 @@ def clip_title_name(clip: dict, fallback: str = "clip") -> str:
 
 
 def zip_clips(clip_ids: list, limit_gb: float = 4.0) -> Path:
-    """One .zip of finished clips, for downloading many at once. Clips are already compressed, so they are only
-    stored, not squeezed again: making the file is as fast as copying."""
-    files, total, seen = [], 0, set()
+    """One .zip of finished clips, plus captions.txt and posting-sheet.csv for bulk publishing."""
+    import csv
+    import io
+    files, meta_rows, total, seen = [], [], 0, set()
     for jid, cid in dict.fromkeys(clip_ids):
         job = jobs.get(jid)
         clip = next((c for c in (job or {}).get("clips", []) if c["id"] == cid and c.get("status") == "done"), None)
@@ -129,6 +130,19 @@ def zip_clips(clip_ids: list, limit_gb: float = 4.0) -> Path:
             name, n = f"{base} ({n}).mp4", n + 1
         seen.add(name.lower())
         files.append((f, name))
+        tags_str = " ".join(f"#{t}" for t in (clip.get("hashtags") or []) if t)
+        social = (clip.get("social_caption") or "").strip()
+        if not social:
+            social = "\n\n".join(x for x in (clip.get("hook") or clip.get("title"), clip.get("description"), tags_str) if x)
+        meta_rows.append({
+            "filename": name,
+            "title": clip.get("title") or "",
+            "hook": clip.get("hook") or "",
+            "social_caption": social,
+            "hashtags": tags_str,
+            "score": clip.get("score") or 0,
+            "duration_sec": round(max(0.0, float(clip.get("end", 0)) - float(clip.get("start", 0))), 1),
+        })
     if not files:
         raise ValueError("None of those clips are ready to download.")
     tmp = config.user_dir(ctx.uid()) / "tmp"
@@ -137,9 +151,23 @@ def zip_clips(clip_ids: list, limit_gb: float = 4.0) -> Path:
         if time.time() - old.stat().st_mtime > 3600:
             old.unlink(missing_ok=True)
     out = tmp / f"clips-{int(time.time() * 1000)}.zip"
+
+    txt_blocks = []
+    for r in meta_rows:
+        txt_blocks.append(
+            f"=== {r['filename']} (Score: {r['score']}, {r['duration_sec']}s) ===\n"
+            f"Hook: {r['hook']}\n\n{r['social_caption']}\n"
+        )
+    csv_buf = io.StringIO()
+    writer = csv.DictWriter(csv_buf, fieldnames=["filename", "title", "hook", "social_caption", "hashtags", "score", "duration_sec"])
+    writer.writeheader()
+    writer.writerows(meta_rows)
+
     with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
         for f, name in files:
             z.write(f, name)
+        z.writestr("captions.txt", "\n".join(txt_blocks).encode("utf-8"))
+        z.writestr("posting-sheet.csv", ("\ufeff" + csv_buf.getvalue()).encode("utf-8"))
     return out
 
 

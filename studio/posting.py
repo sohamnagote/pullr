@@ -182,6 +182,11 @@ def _post(p):
             raise RuntimeError("The clip no longer exists or is not finished.")
         if not acc:
             raise RuntimeError("That account was disconnected.")
+        if p.get("remote_id"):
+            p.update(status="posted", posted_at=p.get("posted_at") or time.time(), error=None)
+            _save()
+            _mirror(p)
+            return
         path = Path(job["dir"]) / "clips" / clip["file"]
         creator = creators.get(job["creator"]) or dict(creators.DEFAULTS, name="clips")
         title, cap = clip.get("title") or clip.get("hook") or "Clip", _caption(clip, creator)

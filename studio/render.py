@@ -323,7 +323,7 @@ def _in_script(text, script) -> bool:
 
 
 def build_ass(words, start, end, hook, style_name, highlight, hook_y, cap_y, note="", info=None, show_hook=True, hook_look=None,
-              script="") -> str:
+              script="", dual_words=None) -> str:
     """style_name: a template's caption settings (dict), or one of the old style names. script: "ur" or "hi" when the
     captions are in Urdu or Hindi script."""
     st = _cap_style(style_name)
@@ -396,71 +396,94 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 a, b = marks[i], marks[i + 1]
                 if b - a >= 0.02:
                     ev.append(f"Dialogue: 1,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}}}{line(i)}")
-        return head + "\n".join(ev) + "\n"
-    for gi, g in enumerate(groups):
-        g_start = max(0.0, g[0]["s"] - start)
-        g_end = min(g[-1]["e"] + 0.25, groups[gi + 1][0]["s"] if gi + 1 < len(groups) else end) - start
-        if g_end - g_start < 0.02:
-            continue
-        texts = []
-        for x in g:
-            t = re.sub(r"[.,;:]+$", "", x["w"])
-            texts.append(t.upper() if st["upper"] else t)
-        if not all(roman.drawable(t) for t in texts):
-            # A script the caption font cannot draw (Japanese, Thai, Chinese...): its words cannot be measured, so
-            # they are not placed one by one. The line is drawn whole and centred, in a font the system has for it.
-            line = " ".join(texts)
-            fs = max(44, min(int(st["size"] * 0.7), int(1500 / max(1, len(line)) * 1.6)))
-            ev.append(f"Dialogue: 1,{_ts(g_start)},{_ts(g_end)},Cap,,60,60,0,,{{\\an5\\pos({W // 2},{cap_y:.0f})\\q0\\fs{fs}}}{line}")
-            continue
-        size = st["size"]
-        gap = f.width("n n", size) - 2 * f.width("n", size) + (2 * st["outline"] + 6) * size / st["size"] + (size * 0.2 if st["anim"] == "box" else 0)   # a space, plus room for both outlines
-        total = sum(f.width(t, size) for t in texts) + gap * (len(texts) - 1)
-        if total > CAP_MAX_W:                                  # a long phrase: shrink it to fit, never run off the frame
-            size = max(36, int(size * CAP_MAX_W / total))
+    else:
+        for gi, g in enumerate(groups):
+            g_start = max(0.0, g[0]["s"] - start)
+            g_end = min(g[-1]["e"] + 0.25, groups[gi + 1][0]["s"] if gi + 1 < len(groups) else end) - start
+            if g_end - g_start < 0.02:
+                continue
+            texts = []
+            for x in g:
+                t = re.sub(r"[.,;:]+$", "", x["w"])
+                texts.append(t.upper() if st["upper"] else t)
+            if not all(roman.drawable(t) for t in texts):
+                # A script the caption font cannot draw (Japanese, Thai, Chinese...): its words cannot be measured, so
+                # they are not placed one by one. The line is drawn whole and centred, in a font the system has for it.
+                line = " ".join(texts)
+                fs = max(44, min(int(st["size"] * 0.7), int(1500 / max(1, len(line)) * 1.6)))
+                ev.append(f"Dialogue: 1,{_ts(g_start)},{_ts(g_end)},Cap,,60,60,0,,{{\\an5\\pos({W // 2},{cap_y:.0f})\\q0\\fs{fs}}}{line}")
+                continue
+            size = st["size"]
             gap = f.width("n n", size) - 2 * f.width("n", size) + (2 * st["outline"] + 6) * size / st["size"] + (size * 0.2 if st["anim"] == "box" else 0)   # a space, plus room for both outlines
             total = sum(f.width(t, size) for t in texts) + gap * (len(texts) - 1)
-        cy = cap_y - f.cap_shift(size)
-        x = (W - total) / 2
-        if st["bg"]:                                       # a rounded box behind the whole line
-            ch = f.cap * size / (f.asc + f.desc)
-            px, py = size * 0.28, ch * 0.55
-            box = _round_box(x - px, cap_y - ch / 2 - py, x + total + px, cap_y + ch / 2 + py, min(size * 0.22, ch))
-            ev.append(f"Dialogue: 0,{_ts(g_start)},{_ts(g_end)},Cap,,0,0,0,,{{\\an7\\pos(0,0)\\bord0\\shad0\\c&H{st['bgc']}&\\p1}}{box}{{\\p0}}")
-        p = st["pop"]
-        for i, (w, t) in enumerate(zip(g, texts)):
-            wd = f.width(t, size)
-            p = max(104, min(st["pop"], 100 + int(2200 / max(wd, 1)))) if st["pop"] > 100 else 100   # long words grow less, so they never touch their neighbours
-            pos = f"\\an5\\pos({x + wd / 2:.0f},{cy:.0f})\\fs{size}"
-            x += wd + gap
-            a = max(g_start, w["s"] - start)
-            b = (g[i + 1]["s"] - start) if i + 1 < len(g) else g_end
-            base = st["strong"] if _key(w["w"]) in strong else st["base"]
-            anim = st["anim"]
-            if anim == "none":                                                        # plain: the words just sit there
-                ev.append(f"Dialogue: 1,{_ts(g_start)},{_ts(g_end)},Cap,,0,0,0,,{{{pos}\\c&H{base}&}}{t}")
+            if total > CAP_MAX_W:                                  # a long phrase: shrink it to fit, never run off the frame
+                size = max(36, int(size * CAP_MAX_W / total))
+                gap = f.width("n n", size) - 2 * f.width("n", size) + (2 * st["outline"] + 6) * size / st["size"] + (size * 0.2 if st["anim"] == "box" else 0)   # a space, plus room for both outlines
+                total = sum(f.width(t, size) for t in texts) + gap * (len(texts) - 1)
+            cy = cap_y - f.cap_shift(size)
+            x = (W - total) / 2
+            if st["bg"]:                                       # a rounded box behind the whole line
+                ch = f.cap * size / (f.asc + f.desc)
+                px, py = size * 0.28, ch * 0.55
+                box = _round_box(x - px, cap_y - ch / 2 - py, x + total + px, cap_y + ch / 2 + py, min(size * 0.22, ch))
+                ev.append(f"Dialogue: 0,{_ts(g_start)},{_ts(g_end)},Cap,,0,0,0,,{{\\an7\\pos(0,0)\\bord0\\shad0\\c&H{st['bgc']}&\\p1}}{box}{{\\p0}}")
+            p = st["pop"]
+            for i, (w, t) in enumerate(zip(g, texts)):
+                wd = f.width(t, size)
+                p = max(104, min(st["pop"], 100 + int(2200 / max(wd, 1)))) if st["pop"] > 100 else 100   # long words grow less, so they never touch their neighbours
+                pos = f"\\an5\\pos({x + wd / 2:.0f},{cy:.0f})\\fs{size}"
+                x += wd + gap
+                a = max(g_start, w["s"] - start)
+                b = (g[i + 1]["s"] - start) if i + 1 < len(g) else g_end
+                base = st["strong"] if _key(w["w"]) in strong else st["base"]
+                anim = st["anim"]
+                if anim == "none":                                                        # plain: the words just sit there
+                    ev.append(f"Dialogue: 1,{_ts(g_start)},{_ts(g_end)},Cap,,0,0,0,,{{{pos}\\c&H{base}&}}{t}")
+                    continue
+                if a - g_start >= 0.02:                                                   # waiting to be said
+                    ev.append(f"Dialogue: 1,{_ts(g_start)},{_ts(a)},Cap,,0,0,0,,{{{pos}\\c&H{base}&}}{t}")
+                if b - a >= 0.02:                                                         # being said
+                    if anim == "pop":                                                     # its colour and a quick pop, in front
+                        ev.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}\\c&H{st['active']}&\\fscx94\\fscy94"
+                                  f"\\t(0,90,\\fscx{p}\\fscy{p})\\t(90,200,\\fscx{p - 5}\\fscy{p - 5})}}{t}")
+                    elif anim == "box":                                                   # in a rounded box of its colour
+                        cx, mid = x - gap - wd / 2, cap_y
+                        ch = f.cap * size / (f.asc + f.desc)
+                        px, py = size * 0.16, ch * 0.42
+                        box = _round_box(cx - wd / 2 - px, mid - ch / 2 - py, cx + wd / 2 + px, mid + ch / 2 + py, min(size * 0.16, ch))
+                        ev.append(f"Dialogue: 0,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{\\an7\\pos(0,0)\\bord0\\shad0\\c&H{st['active']}&\\p1}}{box}{{\\p0}}")
+                        ev.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}\\bord0\\shad0\\c&H{base}&}}{t}")
+                    else:                                                                 # fill: said words keep the colour
+                        ev.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}\\c&H{st['active']}&}}{t}")
+                if g_end - b >= 0.02:                                                     # said
+                    if anim == "pop":
+                        ev.append(f"Dialogue: 1,{_ts(b)},{_ts(g_end)},Cap,,0,0,0,,{{{pos}\\c&H{base}&\\fscx{p - 5}\\fscy{p - 5}"
+                                  f"\\t(0,90,\\fscx100\\fscy100)}}{t}")
+                    else:
+                        ev.append(f"Dialogue: 1,{_ts(b)},{_ts(g_end)},Cap,,0,0,0,,{{{pos}\\c&H{st['active'] if anim == 'fill' else base}&}}{t}")
+    if dual_words:
+        # Secondary bilingual subtitle track positioned cleanly below the primary caption line
+        dual_groups = []
+        cur_d = []
+        for w in dual_words:
+            if w["e"] < start - 0.1 or w["s"] > end + 0.1:
                 continue
-            if a - g_start >= 0.02:                                                   # waiting to be said
-                ev.append(f"Dialogue: 1,{_ts(g_start)},{_ts(a)},Cap,,0,0,0,,{{{pos}\\c&H{base}&}}{t}")
-            if b - a >= 0.02:                                                         # being said
-                if anim == "pop":                                                     # its colour and a quick pop, in front
-                    ev.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}\\c&H{st['active']}&\\fscx94\\fscy94"
-                              f"\\t(0,90,\\fscx{p}\\fscy{p})\\t(90,200,\\fscx{p - 5}\\fscy{p - 5})}}{t}")
-                elif anim == "box":                                                   # in a rounded box of its colour
-                    cx, mid = x - gap - wd / 2, cap_y
-                    ch = f.cap * size / (f.asc + f.desc)
-                    px, py = size * 0.16, ch * 0.42
-                    box = _round_box(cx - wd / 2 - px, mid - ch / 2 - py, cx + wd / 2 + px, mid + ch / 2 + py, min(size * 0.16, ch))
-                    ev.append(f"Dialogue: 0,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{\\an7\\pos(0,0)\\bord0\\shad0\\c&H{st['active']}&\\p1}}{box}{{\\p0}}")
-                    ev.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}\\bord0\\shad0\\c&H{base}&}}{t}")
-                else:                                                                 # fill: said words keep the colour
-                    ev.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}\\c&H{st['active']}&}}{t}")
-            if g_end - b >= 0.02:                                                     # said
-                if anim == "pop":
-                    ev.append(f"Dialogue: 1,{_ts(b)},{_ts(g_end)},Cap,,0,0,0,,{{{pos}\\c&H{base}&\\fscx{p - 5}\\fscy{p - 5}"
-                              f"\\t(0,90,\\fscx100\\fscy100)}}{t}")
-                else:
-                    ev.append(f"Dialogue: 1,{_ts(b)},{_ts(g_end)},Cap,,0,0,0,,{{{pos}\\c&H{st['active'] if anim == 'fill' else base}&}}{t}")
+            if cur_d and (w["s"] - cur_d[-1]["e"] > 0.55 or len(cur_d) >= 5):
+                dual_groups.append(cur_d)
+                cur_d = []
+            cur_d.append(w)
+        if cur_d:
+            dual_groups.append(cur_d)
+        dual_y = min(H - 120, cap_y + 90)
+        dual_fs = max(34, int(st["size"] * 0.52))
+        for dg in dual_groups:
+            ds = max(0.0, dg[0]["s"] - start)
+            de = min(end - start, dg[-1]["e"] + 0.2 - start)
+            if de - ds < 0.05:
+                continue
+            dtxt = _clean(" ".join(x["w"] for x in dg))
+            if dtxt:
+                ev.append(f"Dialogue: 1,{_ts(ds)},{_ts(de)},Cap,,0,0,0,,{{\\an5\\pos({W // 2},{dual_y:.0f})\\fs{dual_fs}\\c&HE0E0E0&\\bord3}}{dtxt}")
     return head + "\n".join(ev) + "\n"
 
 
@@ -472,7 +495,7 @@ PIP_W = 380            # how wide the facecam is in the 1080-wide frame (the gam
 PIP_MARGIN = 26
 
 
-def _filter(layout, fg_h, facecam=None):
+def _filter(layout, fg_h, facecam=None, speaker_x=None):
     if layout == "gameplay" and facecam:
         # The game fills the screen, and the webcam sits in the top corner of it, so a viewer sees
         # the play and the face at the same time.
@@ -483,6 +506,10 @@ def _filter(layout, fg_h, facecam=None):
                     f"[base]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[b];"
                     f"[fc]crop={fw}:{fh}:{fx}:{fy},scale={PIP_W}:{pip_h},setsar=1[p];"
                     f"[b][p]overlay={W - PIP_W - PIP_MARGIN}:{PIP_MARGIN}[v0];")
+    if (layout == "crop" or (layout == "gameplay" and not facecam)) and speaker_x is not None:
+        sx = max(0.0, min(1.0, float(speaker_x)))
+        return (f"[0:v]fps={config.OUT_FPS},scale={W}:{H}:force_original_aspect_ratio=increase,"
+                f"crop={W}:{H}:'max(0,min(in_w-out_w,in_w*{sx:.3f}-out_w/2))':0,setsar=1[v0];")
     fill = f"[0:v]fps={config.OUT_FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
     if layout == "crop" or (layout == "gameplay" and not facecam):
         return fill + ",setsar=1[v0];"
@@ -497,7 +524,7 @@ def _filter(layout, fg_h, facecam=None):
         return (f"[0:v]fps={config.OUT_FPS},split=2[l][r];[l]crop=iw/2:ih:0:0,{half}[t];"
                 f"[r]crop=iw/2:ih:iw/2:0,{half}[u];[t][u]vstack,setsar=1[v0];")
     return (f"[0:v]fps={config.OUT_FPS},split=2[a][b];"
-            f"[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=6:2,"
+            f"[a]scale=180:320:force_original_aspect_ratio=increase,crop=180:320,boxblur=4:1,"
             f"scale={W}:{H},eq=brightness=-0.14:saturation=1.15[bg];"
             f"[b]scale={W}:{fg_h}:force_original_aspect_ratio=increase,crop={W}:{fg_h}[fg];"
             f"[bg][fg]overlay=0:(H-h)/2,setsar=1[v0];")
@@ -630,8 +657,22 @@ def _logo(logo, n):
             LOGO_AT.get(logo.get("pos"), LOGO_AT["tl"]))
 
 
+_nvenc_ok = None
 _qsv_ok = None
 RENDER_SECONDS = 600      # one clip's video encode; far beyond normal, so a frozen encoder is stopped, not waited on
+
+
+def hardware_info() -> dict:
+    """Probe and return supported hardware video encoders on this machine."""
+    from . import performance
+    caps = performance.probe_capabilities()
+    return {
+        "nvenc": caps["nvenc_ok"] if _nvenc_ok is None else _nvenc_ok,
+        "qsv": caps["qsv_ok"] if _qsv_ok is None else _qsv_ok,
+        "nvenc_reason": caps.get("nvenc_reason", ""),
+        "qsv_reason": caps.get("qsv_reason", ""),
+        "active": caps.get("active_video_encoder", "libx264"),
+    }
 
 
 def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, src_w: int, src_h: int, extras: dict = None) -> dict:
@@ -666,7 +707,7 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
     show_caps = look["cap"]["show"] and clip.get("captions", True) is not False     # the style, and the captions switch
     ass = build_ass(words if show_caps else [], start, end, clip.get("hook", ""), look["cap"], clip.get("highlight_words", []),
                     hook_y, cap_y, note=extras.get("note", ""), info=info, show_hook=look["hook"]["show"],
-                    hook_look=look["hook"], script=clip.get("script") or "")
+                    hook_look=look["hook"], script=clip.get("script") or "", dual_words=extras.get("dual_words"))
     # The clip is made in a short work folder and moved into place afterwards. The caption step of ffmpeg cannot
     # open files whose full path is longer than 260 characters on Windows, which a data folder deep inside other
     # folders easily reaches. Inside the work folder every name is short and relative (a drive colon would also
@@ -683,11 +724,20 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
 
 def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layout, fg_h, ass: str, look, cam, crop, face,
                info, extras, meta) -> dict:
-    global _qsv_ok
+    global _nvenc_ok, _qsv_ok
+    import os
+    import time
+    from . import performance
+
+    t_render0 = time.perf_counter()
     (work / f"{name}.ass").write_text(ass, encoding="utf-8")
     (work / "f").mkdir()
     for f in config.FONTS_DIR.glob("*.ttf"):
-        shutil.copyfile(f, work / "f" / f.name)
+        dst = work / "f" / f.name
+        try:
+            os.link(str(f), str(dst))
+        except OSError:
+            shutil.copyfile(f, dst)
     more, last, n, frame = [], "v1", 1, {}
     if cam:                                              # the cam's rounded corners and border: pictures, as inputs
         for k, f in cam_frame(cam, look.get("cam_style"), work, name).items():
@@ -697,7 +747,9 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
     if cam:
         fc = cam_filter(cam, layout, fg_h, crop, frame)
     else:
-        fc = _filter(layout, fg_h, face).replace("[0:v]", "[0:v]" + crop, 1)
+        fc = _filter(layout, fg_h, face, speaker_x=extras.get("speaker_x")).replace("[0:v]", "[0:v]" + crop, 1)
+
+    dur_clip = max(1.0, float(end) - float(start))
     fc += f"[v0]ass={name}.ass:fontsdir=f[v1]"
     logo = extras.get("logo")
     if logo and Path(logo.get("path", "")).is_file():
@@ -712,28 +764,99 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
             fc += (f";[{n}:v]format=rgba,fade=t=in:st=0:d=0.16:alpha=1[e{i}];"
                    f"[{last}][e{i}]overlay={e['x']}:{e['y']}:shortest=1[ve{i}]")
             last, n = f"ve{i}", n + 1
+    wm = str(extras.get("watermark") or "").strip()[:40]
+    if wm:
+        wm_txt = wm.replace(":", r"\:").replace("'", "")
+        fc += f";[{last}]drawtext=fontfile=f/Poppins-ExtraBold.ttf:text='{wm_txt}':fontsize=30:fontcolor=white@0.48:x=36:y=H-130:shadowcolor=black@0.45:shadowx=2:shadowy=2[vwm]"
+        last = "vwm"
+    outro = str(extras.get("outro_text") or "").strip()[:80]
+    if outro:
+        ot_txt = outro.replace(":", r"\:").replace("'", "")
+        fc += f";[{last}]drawbox=x=0:y=0:w=iw:h=ih:color=black@0.72:t=fill:enable='gte(t,{max(0.5, dur_clip - 1.4):.2f})',drawtext=fontfile=f/Poppins-ExtraBold.ttf:text='{ot_txt}':fontsize=52:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2:enable='gte(t,{max(0.5, dur_clip - 1.4):.2f})'[vout]"
+        last = "vout"
+    # Independent Audio Mixer: original speech + optional background music
+    af_chain = "dynaudnorm=f=150:g=15:p=0.95"
+    orig_vol = max(0.0, min(2.0, float(extras.get("orig_vol") if extras.get("orig_vol") is not None else 1.0)))
+    music_vol = max(0.0, min(1.5, float(extras.get("music_vol") if extras.get("music_vol") is not None else 0.18)))
+    music_path = Path(str(extras.get("music_path") or "")) if extras.get("music_path") else None
+
+    mix_parts = []
+    if orig_vol != 1.0 or (music_path and music_path.is_file() and music_vol > 0):
+        fc += f";[0:a:0]volume={orig_vol:.2f}[aorig]"
+        mix_parts.append("[aorig]")
+    if music_path and music_path.is_file() and music_vol > 0:
+        more += ["-stream_loop", "-1", "-t", f"{dur_clip:.2f}", "-i", str(music_path)]
+        fc += f";[{n}:a]volume={music_vol:.2f}[amusic]"
+        mix_parts.append("[amusic]")
+        n += 1
+
+    if len(mix_parts) > 1:
+        fc += f";{''.join(mix_parts)}amix=inputs={len(mix_parts)}:duration=first:normalize=0,{af_chain}[aout]"
+        a_map = "[aout]"
+    elif mix_parts:
+        fc += f";{mix_parts[0]}{af_chain}[aout]"
+        a_map = "[aout]"
+    else:
+        a_map = "0:a:0"
     base = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", "-i", str(src), *more,
-            "-filter_complex", fc, "-map", f"[{last}]", "-map", "0:a:0", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
-            "-c:a", "aac", "-b:a", "160k", "-ar", "48000"]
+            "-filter_complex", fc, "-map", f"[{last}]", "-map", a_map]
+    if a_map == "0:a:0":
+        base += ["-af", af_chain]
+    base += ["-c:a", "aac", "-b:a", "160k", "-ar", "48000"]
     for k, v in (meta or {}).items():
         if v:
             base += ["-metadata", f"{k}={v}"]
     base += ["-movflags", "+faststart", "-pix_fmt"]
+
+    prof = performance.export_profile()
+    caps = performance.probe_capabilities()
+    if _nvenc_ok is None:
+        _nvenc_ok = bool(caps.get("nvenc_ok"))
+    if _qsv_ok is None:
+        _qsv_ok = bool(caps.get("qsv_ok"))
+
+    nvenc_cfg = {
+        "fast": ["-preset", "p2", "-cq", "23"],
+        "balanced": ["-preset", "p4", "-cq", "21"],
+        "quality": ["-preset", "p6", "-cq", "18"],
+    }[prof]
+    x264_cfg = {
+        "fast": ["-crf", "22", "-preset", "ultrafast"],
+        "balanced": ["-crf", "21", "-preset", "superfast"],
+        "quality": ["-crf", "18", "-preset", "veryfast"],
+    }[prof]
+    w_cnt = max(1, int(performance.concurrency_limits().get("render_workers", 6)))
+    x264_threads = str(max(2, min(6, (os.cpu_count() or 16) // max(1, min(6, w_cnt)) + 1)))
+    qsv_cfg = {
+        "fast": ["-global_quality", "24", "-preset", "veryfast"],
+        "balanced": ["-global_quality", "22", "-preset", "faster"],
+        "quality": ["-global_quality", "19", "-preset", "medium"],
+    }[prof]
+
+    # Measured on 1080p->1080x1920 with ASS + filter_complex: NVENC (when supported) is fastest;
+    # otherwise multi-worker CPU libx264 (superfast, bounded per-worker threads) saturates all 16 threads cleanly.
     encoders = []
-    if _qsv_ok is not False:
-        encoders.append(("qsv", ["nv12", "-c:v", "h264_qsv", "-global_quality", "23", "-preset", "fast"]))
-    encoders.append(("x264", ["yuv420p", "-c:v", "libx264", "-crf", "21", "-preset", "veryfast"]))
+    if _nvenc_ok:
+        encoders.append(("nvenc", ["yuv420p", "-c:v", "h264_nvenc", *nvenc_cfg, "-rc", "vbr", "-b:v", "0"]))
+    encoders.append(("x264", ["yuv420p", "-c:v", "libx264", *x264_cfg, "-threads", x264_threads]))
+    if _qsv_ok:
+        encoders.append(("qsv", ["nv12", "-c:v", "h264_qsv", *qsv_cfg]))
+
     err, ok = None, False
     for label, enc in encoders:
         p = subprocess.run(base + enc + [f"{name}.mp4"], cwd=work, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", creationflags=NO_WINDOW, timeout=RENDER_SECONDS)
         if p.returncode == 0:
-            if label == "qsv":
+            if label == "nvenc":
+                _nvenc_ok = True
+            elif label == "qsv":
                 _qsv_ok = True
             ok = True
             break
         err = p.stderr[-1200:]
-        if label == "qsv":
+        if label == "nvenc":
+            _nvenc_ok = False
+        elif label == "qsv":
             _qsv_ok = False
     if not ok:
         raise RuntimeError(f"Render failed: {err}")
@@ -742,4 +865,5 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
          "-q:v", "3", f"{name}.jpg"], cwd=work)
     for ext in ("mp4", "jpg", "ass"):
         shutil.move(str(work / f"{name}.{ext}"), str(out_dir / f"{name}.{ext}"))
+    performance.record_render(max(0.1, float(end) - float(start)), time.perf_counter() - t_render0)
     return {"file": f"{name}.mp4", "cover": f"{name}.jpg"}

@@ -33,6 +33,7 @@ logger = logging.getLogger("peakcut.transcribe")
 # Global config & lock
 _provider_lock = threading.Lock()
 _active_whisper_models: Dict[str, Any] = {}
+_model_meta: Dict[str, Dict[str, Any]] = {}
 
 # Custom Vocabulary Storage
 def get_custom_vocabulary(user_dir: Optional[Path] = None) -> List[str]:
@@ -212,71 +213,146 @@ def preserve_code_switching(word: str, target_lang: str) -> str:
     return word
 
 # Model Loader
-def get_whisper_model(model_size: str = "base", compute_type: str = "int8"):
-    """Instantiate or retrieve cached Faster-Whisper model with GPU auto-detection and CPU fallback."""
-    global _active_whisper_models
-    import faster_whisper
-    key = f"{model_size}_{compute_type}"
+def _register_nvidia_dlls():
+    """Add pip-installed nvidia-cublas-cu12 / nvidia-cudnn-cu12 bin folders to Windows DLL search path."""
+    import sys
+    if os.name != "nt":
+        return
+    try:
+        sp = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia"
+        if sp.is_dir():
+            for bin_dir in sp.glob("*/bin"):
+                if bin_dir.is_dir():
+                    os.add_dll_directory(str(bin_dir))
+                    os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
+    except Exception:
+        pass
+
+
+def unload_all_models() -> int:
+    """Unload cached Whisper models from RAM/VRAM immediately and trigger garbage collection."""
+    import gc
     with _provider_lock:
-        if key not in _active_whisper_models:
-            # Free previous models if running on limited VRAM
-            if len(_active_whisper_models) >= 2:
-                _active_whisper_models.clear()
-            
-            # Check provider preference
-            prov_env = os.environ.get("PEAKCUT_ASR_PROVIDER", "").lower()
-            if prov_env == "cpu":
-                preferred_device = "cpu"
-            elif prov_env == "cuda":
-                preferred_device = "cuda"
-            else:
-                try:
-                    import ctranslate2
-                    preferred_device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
-                except Exception:
-                    preferred_device = "cpu"
+        n = len(_active_whisper_models)
+        _active_whisper_models.clear()
+        _model_meta.clear()
+    if n:
+        gc.collect()
+    return n
 
-            threads = int(os.environ.get("PEAKCUT_ASR_THREADS", 4))
-            download_dir = str(Path(os.environ.get("PEAKCUT_DATA", "data")) / "models" / "whisper")
-            
-            # Check if model files already exist locally to prevent online network timeouts
-            local_exists = any((Path(download_dir) / f"models--Systran--faster-whisper-{model_size}").glob("model.bin")) or \
-                           any((Path(download_dir) / f"models--Systran--faster-whisper-{model_size}").glob("model.safetensors"))
-            local_only = True if local_exists else False
-            if local_only:
-                os.environ["HF_HUB_OFFLINE"] = "1"
 
-            # Try loading on preferred device; if CUDA runtime libraries (cublas64_12.dll / cudnn)
-            # are absent, gracefully fall back to optimized CPU int8 inference.
-            loaded = False
-            if preferred_device == "cuda":
+def unload_idle_models(max_idle_sec: float = 600.0) -> int:
+    """Unload Whisper models unused for `max_idle_sec` to keep 6GB VRAM free."""
+    import gc
+    now = time.time()
+    removed = 0
+    with _provider_lock:
+        for k in list(_active_whisper_models):
+            last = (_model_meta.get(k) or {}).get("last_used", now)
+            if now - last > max_idle_sec:
+                _active_whisper_models.pop(k, None)
+                _model_meta.pop(k, None)
+                removed += 1
+    if removed:
+        gc.collect()
+    return removed
+
+
+def get_whisper_model(model_size: str = "base", compute_type: str = "int8"):
+    """Instantiate or retrieve cached Faster-Whisper model with 6GB VRAM-aware GPU selection & CPU fallback."""
+    global _active_whisper_models
+    import gc
+    from . import performance
+
+    _register_nvidia_dlls()
+    import faster_whisper
+
+    device, effective_compute, reason = performance.choose_whisper_device(model_size, compute_type)
+    limits = performance.concurrency_limits()
+    key = f"{model_size}_{device}_{effective_compute}"
+    download_dir = str(Path(os.environ.get("PEAKCUT_DATA", "data")) / "models" / "whisper")
+
+    with _provider_lock:
+        if key in _active_whisper_models:
+            _model_meta[key]["last_used"] = time.time()
+            meta = _model_meta[key]
+            performance.set_runtime(active_ai_model=f"whisper-{model_size}", inference_device=f"{meta['device']} ({meta['compute']})")
+            return _active_whisper_models[key]
+
+        # Enforce 6GB VRAM safety: never stack multiple CUDA models in VRAM simultaneously.
+        if device == "cuda" and limits.get("max_cached_cuda_models", 1) <= 1:
+            stale = [k for k, m in _model_meta.items() if m.get("device") == "cuda"]
+            for k in stale:
+                _active_whisper_models.pop(k, None)
+                _model_meta.pop(k, None)
+            if stale:
+                gc.collect()
+        elif len(_active_whisper_models) >= 2:
+            _active_whisper_models.clear()
+            _model_meta.clear()
+            gc.collect()
+
+        threads = int(os.environ.get("PEAKCUT_ASR_THREADS") or limits.get("cpu_threads", 4))
+        model_root = Path(download_dir) / f"models--Systran--faster-whisper-{model_size}"
+        local_only = model_root.is_dir() and (any(model_root.rglob("model.bin")) or any(model_root.rglob("model.safetensors")))
+
+        t_init0 = time.perf_counter()
+        loaded = False
+        loaded_device, loaded_compute = "cpu", "int8"
+
+        if device == "cuda":
+            candidates = [effective_compute] + [c for c in ("int8_float16", "int8", "float16") if c != effective_compute]
+            for cand in candidates:
                 try:
-                    effective_compute = "int8_float16" if compute_type == "int8" else compute_type
                     model = faster_whisper.WhisperModel(
                         model_size,
                         device="cuda",
-                        compute_type=effective_compute,
+                        compute_type=cand,
                         cpu_threads=threads,
                         download_root=download_dir,
-                        local_files_only=local_only
+                        local_files_only=local_only,
                     )
-                    # Test a dry transcribe on 0.1s silence to ensure cuBLAS linkage is verified
+                    # Verify CUDA/cuBLAS/cuDNN linkage with a tiny dry pass
                     dummy = np.zeros(1600, dtype=np.float32)
                     list(model.transcribe(dummy, language="en", vad_filter=False)[0])
                     _active_whisper_models[key] = model
+                    _model_meta[key] = {"device": "cuda", "compute": cand, "last_used": time.time(), "size": model_size}
                     loaded = True
+                    loaded_device, loaded_compute = "cuda", cand
+                    logger.info("Faster-Whisper %s loaded on CUDA (%s): %s", model_size, cand, reason)
+                    break
                 except Exception as e:
-                    logger.warning(f"CUDA initialization failed ({e}). Falling back to CPU.")
-            
-            if not loaded:
-                _active_whisper_models[key] = faster_whisper.WhisperModel(
-                    model_size,
-                    device="cpu",
-                    compute_type="int8",
-                    cpu_threads=threads,
-                    download_root=download_dir,
-                    local_files_only=local_only
-                )
+                    logger.warning("CUDA initialization (%s/%s) failed (%s).", model_size, cand, e)
+                    if "out of memory" in str(e).lower():
+                        performance.note_cuda_oom()
+                        gc.collect()
+
+        if not loaded:
+            cpu_key = f"{model_size}_cpu_int8"
+            if cpu_key in _active_whisper_models:
+                _model_meta[cpu_key]["last_used"] = time.time()
+                meta = _model_meta[cpu_key]
+                performance.set_runtime(active_ai_model=f"whisper-{model_size}", inference_device=f"{meta['device']} ({meta['compute']})")
+                return _active_whisper_models[cpu_key]
+            model = faster_whisper.WhisperModel(
+                model_size,
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=threads,
+                download_root=download_dir,
+                local_files_only=local_only,
+            )
+            key = cpu_key
+            _active_whisper_models[key] = model
+            _model_meta[key] = {"device": "cpu", "compute": "int8", "last_used": time.time(), "size": model_size}
+            loaded_device, loaded_compute = "cpu", "int8"
+
+        init_sec = time.perf_counter() - t_init0
+        performance.set_runtime(
+            active_ai_model=f"whisper-{model_size}",
+            inference_device=f"{loaded_device} ({loaded_compute})",
+            whisper_init_sec=init_sec,
+        )
         return _active_whisper_models[key]
 
 # Faster-Whisper Transcription Pipeline
@@ -302,6 +378,9 @@ def transcribe_whisper(
 
     model_size = settings.get("model_size", "base")
     model = get_whisper_model(model_size, settings.get("compute_type", "int8"))
+    from . import performance
+    limits = performance.concurrency_limits()
+    performance.set_runtime(current_task=f"Transcribing audio ({model_size})")
 
     # Map language parameter
     whisper_lang = None
@@ -321,7 +400,6 @@ def transcribe_whisper(
         whisper_lang = "hi"
         initial_prompt_parts.append("हिंदी संवाद, देवनागरी लिपि।")
     elif lang in ("hinglish", "code-switch"):
-        # Hinglish works best with language=None or language='hi' with latin/devanagari vocabulary prompt
         whisper_lang = None
         initial_prompt_parts.append("Hinglish speech with Hindi and English code-switching. Keep English words in English alphabet.")
     elif lang in ("mr", "marathi"):
@@ -338,52 +416,72 @@ def transcribe_whisper(
         speech_pad_ms=250
     )
 
-    try:
-        segments, info = model.transcribe(
+    total_duration = len(audio_f32) / 16000.0
+    use_vad = settings.get("vad_filter", True)
+    batch_sz = int(limits.get("whisper_batch_size", 8)) if getattr(getattr(model, "model", None), "device", "cpu") == "cuda" else 1
+    beam = int(settings.get("beam_size", 3))
+    if performance.mode() == "max_throughput":
+        beam = min(beam, 2)
+
+    def _run_decode(mdl):
+        if use_vad and total_duration >= 10.0 and batch_sz > 1:
+            try:
+                from faster_whisper import BatchedInferencePipeline
+                batched = BatchedInferencePipeline(model=mdl)
+                return batched.transcribe(
+                    audio_f32,
+                    language=whisper_lang,
+                    task="transcribe",
+                    beam_size=beam,
+                    best_of=beam,
+                    temperature=settings.get("temperature", 0.0),
+                    condition_on_previous_text=settings.get("condition_on_previous_text", False),
+                    repetition_penalty=settings.get("repetition_penalty", 1.15),
+                    no_speech_threshold=settings.get("no_speech_threshold", 0.6),
+                    initial_prompt=initial_prompt,
+                    vad_filter=True,
+                    vad_parameters=vad_params,
+                    word_timestamps=True,
+                    batch_size=batch_sz,
+                )
+            except Exception as be:
+                logger.debug("Batched Whisper unavailable/fallback (%s); using standard decode.", be)
+        return mdl.transcribe(
             audio_f32,
             language=whisper_lang,
             task="transcribe",
-            beam_size=settings.get("beam_size", 3),
-            best_of=settings.get("beam_size", 3),
+            beam_size=beam,
+            best_of=beam,
             temperature=settings.get("temperature", 0.0),
             condition_on_previous_text=settings.get("condition_on_previous_text", False),
             repetition_penalty=settings.get("repetition_penalty", 1.15),
             no_speech_threshold=settings.get("no_speech_threshold", 0.6),
             initial_prompt=initial_prompt,
-            vad_filter=settings.get("vad_filter", True),
+            vad_filter=use_vad,
             vad_parameters=vad_params,
-            word_timestamps=True
+            word_timestamps=True,
         )
+
+    try:
+        segments, info = _run_decode(model)
     except Exception as e:
-        # If CUDA execution fails at inference time (e.g. missing cublas64_12.dll),
-        # automatically fall back to CPU and retry immediately.
-        if "cublas" in str(e).lower() or "cuda" in str(e).lower() or "cudnn" in str(e).lower():
+        err_low = str(e).lower()
+        if any(k in err_low for k in ("cublas", "cuda", "cudnn", "out of memory")):
             import faster_whisper
-            logger.warning(f"CUDA inference error ({e}). Switching to CPU int8 inference.")
+            logger.warning("CUDA inference error (%s). Unloading GPU model and switching to CPU int8.", e)
+            performance.note_cuda_oom()
+            unload_all_models()
             model = faster_whisper.WhisperModel(
                 model_size,
                 device="cpu",
                 compute_type="int8",
-                cpu_threads=int(os.environ.get("PEAKCUT_ASR_THREADS", 4)),
-                download_root=str(Path(os.environ.get("PEAKCUT_DATA", "data")) / "models" / "whisper")
+                cpu_threads=int(os.environ.get("PEAKCUT_ASR_THREADS") or limits.get("cpu_threads", 4)),
+                download_root=str(Path(os.environ.get("PEAKCUT_DATA", "data")) / "models" / "whisper"),
             )
-            segments, info = model.transcribe(
-                audio_f32,
-                language=whisper_lang,
-                task="transcribe",
-                beam_size=settings.get("beam_size", 3),
-                best_of=settings.get("beam_size", 3),
-                temperature=settings.get("temperature", 0.0),
-                condition_on_previous_text=settings.get("condition_on_previous_text", False),
-                repetition_penalty=settings.get("repetition_penalty", 1.15),
-                no_speech_threshold=settings.get("no_speech_threshold", 0.6),
-                initial_prompt=initial_prompt,
-                vad_filter=settings.get("vad_filter", True),
-                vad_parameters=vad_params,
-                word_timestamps=True
-            )
+            performance.set_runtime(active_ai_model=f"whisper-{model_size}", inference_device="cpu (int8)")
+            segments, info = _run_decode(model)
         else:
-            logger.error(f"Faster-whisper transcribe failed: {e}")
+            logger.error("Faster-whisper transcribe failed: %s", e)
             raise e
 
     words = []

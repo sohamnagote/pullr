@@ -23,7 +23,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from . import admin as admins
-from . import campaigns, discover
+from . import campaigns, compliance, discover, mobile
 from . import account, load, updates
 from . import (accounts, ai, alerts, auth, brain, config, creators, ctx, db, jobs, live, media, posting,
                profiles, render, safe, templates, transcribe, usage)
@@ -38,9 +38,9 @@ def _quiet(fn):
         print(f"  {e}", flush=True)
 
 
-app = FastAPI(title="PeakCut", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="PULLR", docs_url=None, redoc_url=None, openapi_url=None)
 WEB = config.ROOT / "web"
-OPEN = ("/api/auth/", "/pub/", "/api/public", "/auth/google/", "/auth/verify", "/brand/", "/assets/", "/webhooks/meta/", "/healthz", "/favicon.ico", "/robots.txt", "/sitemap.xml", "/manifest.json")
+OPEN = ("/api/auth/", "/pub/", "/api/public", "/api/mobile/pair/redeem", "/auth/google/", "/auth/verify", "/brand/", "/assets/", "/webhooks/meta/", "/healthz", "/favicon.ico", "/robots.txt", "/sitemap.xml", "/manifest.json", "/manifest.webmanifest")
 PAGES = {"/": "landing.html", "/login": "auth.html", "/signup": "auth.html", "/reset": "reset.html",
          "/privacy": "legal.html", "/terms": "legal.html", "/acceptable-use": "legal.html",
          "/data-deletion": "legal.html"}
@@ -105,12 +105,25 @@ def _startup():
     posting.start()
     updates.start(idle=_nothing_running)   # looks for a newer PeakCut every minute, in the background
     discover.warm_up()
+    def _warm_gpu():
+        try:
+            from . import engine_transcribe, performance
+            cfg = engine_transcribe.get_transcription_settings()
+            if cfg.get("engine", "whisper").lower() == "whisper" and performance.mode() != "battery_saver":
+                if performance.probe_capabilities().get("cuda_ready"):
+                    engine_transcribe.get_whisper_model(cfg.get("model_size", "base"), cfg.get("compute_type", "int8"))
+        except Exception:
+            pass
+    threading.Thread(target=_warm_gpu, daemon=True, name="gpu_warmup").start()
 
 
 # ================================================================ the gate: who is asking, and are they allowed
+_MOBILE_ORIGINS = {"capacitor://localhost", "http://localhost", "https://localhost", "ionic://localhost"}
+
+
 class Gate:
-    """Runs before every request: finds the signed-in user, blocks what needs sign-in, blocks cross-site form
-    posts, caps upload size and adds security headers."""
+    """Runs before every request: finds the signed-in user (cookie or paired mobile bearer token),
+    blocks what needs sign-in, blocks cross-site browser form posts, caps upload size and adds security headers."""
 
     def __init__(self, app):
         self.inner = app
@@ -120,14 +133,34 @@ class Gate:
             return await self.inner(scope, receive, send)
         req = Request(scope)
         path, method = scope["path"], scope["method"]
+        req_origin = (req.headers.get("origin") or "").rstrip("/")
+        authz = req.headers.get("authorization") or ""
+        bearer = authz[7:].strip() if authz.lower().startswith("bearer ") else ""
+        mobile_origin = req_origin.lower() in _MOBILE_ORIGINS
+
+        if method == "OPTIONS":
+            allow_orig = req_origin if (mobile_origin or _own_address(req.headers.get("host", ""))) and req_origin else ""
+            hdrs = {"Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+                    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+                    "Access-Control-Max-Age": "600",
+                    "Vary": "Origin"}
+            if allow_orig:
+                hdrs["Access-Control-Allow-Origin"] = allow_orig
+            resp = Response(status_code=204, headers=hdrs)
+            return await resp(scope, receive, send)
 
         async def deny(status, msg, redirect=None):
             no_keep = {"Cache-Control": "private, no-store"}      # never kept by a browser or CDN
+            if mobile_origin and req_origin:
+                no_keep["Access-Control-Allow-Origin"] = req_origin
+                no_keep["Vary"] = "Origin"
             resp = RedirectResponse(redirect, 303, headers=no_keep) if redirect else JSONResponse({"detail": msg}, status, headers=no_keep)
             await resp(scope, receive, send)
 
+        bearer_user = await run_in_threadpool(mobile.user_for_bearer, bearer) if bearer else None
         if method not in ("GET", "HEAD", "OPTIONS"):
-            if not _from_here(req):
+            allow_pair = path == "/api/mobile/pair/redeem"
+            if not bearer_user and not allow_pair and not _from_here(req):
                 return await deny(403, "Cross-site requests are not allowed.")
             # Only the upload may be big. Everything else is a small form, and is cut off at 256 KB whatever its
             # headers claim, so nobody can fill the server's memory by posting junk (signed in or not).
@@ -155,7 +188,9 @@ class Gate:
 
         is_open = path in PAGES or any(path.startswith(p) for p in OPEN)
         admin_area = path == "/admin" or path.startswith(("/admin/", "/api/admin/"))
-        if config.ACCOUNTS:
+        if bearer:
+            user = bearer_user
+        elif config.ACCOUNTS:
             cookie = req.cookies.get(auth.COOKIE, "")
             user = auth._sess.get(auth._h(cookie)) if cookie and not admin_area else None      # remembered: no database, no thread hop
             user = user[1] if user and time.time() - user[0] < auth.SESS_FOR else (
@@ -226,6 +261,8 @@ class Gate:
                 h += [(b"x-content-type-options", b"nosniff"), (b"x-frame-options", b"DENY"),
                       (b"referrer-policy", b"strict-origin-when-cross-origin"), (b"content-security-policy", CSP.encode()),
                       (b"permissions-policy", b"camera=(), microphone=(), geolocation=()")]
+                if mobile_origin and req_origin:
+                    h += [(b"access-control-allow-origin", req_origin.encode()), (b"vary", b"Origin")]
                 if config.HTTPS:
                     h.append((b"strict-transport-security", b"max-age=31536000; includeSubDomains"))
                 if path.startswith("/api/"):
@@ -591,6 +628,7 @@ def favicon():
 
 
 @app.get("/manifest.json")
+@app.get("/manifest.webmanifest")
 def pwa_manifest():
     manifest_file = WEB / "manifest.json"
     if not manifest_file.is_file():
@@ -743,10 +781,10 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
 # ================================================================ app status
 @app.get("/api/status")
 def status(request: Request):
-    from . import notices
+    from . import notices, performance
     me_ = _me(request)
-    return {"user": auth.public(me_), "update": updates.latest() if me_.is_admin else None, "updater": updates.state() if me_.is_admin and updates.latest() else None, "accounts": config.ACCOUNTS, "disk_full": load.disk_full(), "no_ffmpeg": bool(_tools.missing()), "links": {"repo": config.REPO_URL, "follow": config.FOLLOW_URL}, "ai": usage.brief(), "unread": notices.unread(),
-            "tour": not accounts.settings()["tour_done"], "ask_rating": _ask_rating(),
+    return {"user": auth.public(me_), "update": updates.latest() if (me_.is_admin and updates.ON) else None, "updater": updates.state() if (me_.is_admin and updates.ON and updates.latest()) else None, "accounts": config.ACCOUNTS, "disk_full": load.disk_full(), "no_ffmpeg": bool(_tools.missing()), "links": {"repo": config.REPO_URL, "follow": ""}, "ai": usage.brief(), "unread": notices.unread(),
+            "tour": False, "ask_rating": False, "performance_mode": performance.mode(),
             "youtube": accounts.youtube_ready(), "connect": {p: accounts.can_connect(p) and (accounts.app_open(p) or bool(getattr(me_, "is_admin", False))) for p in accounts.PLATFORM_NAMES}, "open": {p: accounts.can_connect(p) and accounts.app_open(p) for p in accounts.PLATFORM_NAMES}, "max_upload_mb": config.MAX_UPLOAD_MB, "upload_part_mb": config.UPLOAD_PART_MB, "max_batch": config.MAX_ACTIVE_JOBS_PER_USER,
             "styles": {k: v["label"] for k, v in render.STYLES.items()}, "layouts": render.LAYOUTS, "speech": _speech_brief(),
             "cap_langs": brain.CAP_LANGS,
@@ -975,6 +1013,16 @@ def create_from_link(body: dict = Body(...)):
         raise HTTPException(404, "No such streamer")
     try:
         with _create_lock:
+            existing = next(
+                (j for j in jobs.list_jobs()
+                 if j.get("status") in ("queued", "running")
+                 and (j.get("source") or {}).get("type") == "url"
+                 and (j.get("source") or {}).get("url") == url
+                 and (j.get("creator") or None) == creator),
+                None,
+            )
+            if existing:
+                return jobs.public(existing)
             _job_slots()
             job = jobs.create({"type": "url", "url": url, "name": url}, body.get("options") or {}, creator=creator)
     except (ValueError, TypeError) as e:
@@ -1232,7 +1280,8 @@ def cancel_job(jid: str):
     if not job:
         raise HTTPException(404, "No such video")
     try:
-        return jobs.public(jobs.cancel(job))
+        jobs.cancel(jid)
+        return jobs.public(jobs.get(jid) or job)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -2286,6 +2335,21 @@ def ai_test(request: Request):
         raise HTTPException(502, ai.explain(e) or "The AI did not answer. Check the key and the model, then try again.")
 
 
+@app.get("/api/ai/caption-quality")
+def ai_caption_quality_get():
+    return ai.caption_quality_info()
+
+
+@app.put("/api/ai/caption-quality")
+def ai_caption_quality_put(body: dict = Body(...)):
+    try:
+        out = ai.set_caption_quality(body.get("tier") or body.get("quality") or "")
+        ctx.bump()
+        return {"ok": True, **out}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 # ---------------------------------------------------------------- Gemini Multi-Key Vault & Health Monitor (Unlimited)
 @app.get("/api/gemini/keys")
 def gemini_keys_list(request: Request, search: str = "", status: str = "", page: int = 1, per_page: int = 0):
@@ -2669,6 +2733,13 @@ def storage_get(request: Request):
     return storage.info(_on_this_computer(request))
 
 
+@app.post("/api/storage/clean")
+def clean_storage_temp(request: Request):
+    from . import storage
+    _admin(request)
+    return storage.clean_temp()
+
+
 @app.post("/api/storage/open")
 def storage_open(request: Request):
     from . import storage
@@ -2723,29 +2794,59 @@ def apps_put(request: Request, body: dict = Body(...)):
 
 # ---------------------------------------------------------------- YouTube cookies, for servers YouTube refuses
 # A secret like a password: it is saved to a file only this server reads, and never sent back to the page.
+def _yt_cookie_count(f: Path) -> int:
+    if not f.is_file():
+        return 0
+    try:
+        rows = [l.split("\t") for l in f.read_text(encoding="utf-8", errors="replace").splitlines()
+                if l.strip() and not l.startswith("#")]
+        return sum(1 for r in rows if len(r) == 7 and "youtube.com" in r[0])
+    except OSError:
+        return 0
+
+
 @app.get("/api/youtube-cookies")
 def yt_cookies_get(request: Request):
     _admin(request)
     f = config.YT_COOKIES
-    return {"saved": f.is_file(), "updated": int(f.stat().st_mtime) if f.is_file() else 0}
+    saved = f.is_file()
+    return {
+        "saved": saved,
+        "enabled": media.cookies_enabled() if saved else False,
+        "updated": int(f.stat().st_mtime) if saved else 0,
+        "count": _yt_cookie_count(f),
+    }
 
 
 @app.put("/api/youtube-cookies")
 def yt_cookies_put(request: Request, body: dict = Body(...)):
     _admin(request)
-    f, text = config.YT_COOKIES, str(body.get("text") or "")
+    f = config.YT_COOKIES
     if body.get("remove"):
         f.unlink(missing_ok=True)
+        media._cookie_meta_path().unlink(missing_ok=True)
+    elif "enabled" in body and "text" not in body:
+        if not f.is_file():
+            raise HTTPException(400, "No YouTube cookies are saved yet.")
+        media.set_cookies_enabled(bool(body["enabled"]))
     else:
-        rows = [l.split("\t") for l in text.splitlines() if l.strip() and not l.startswith("# ")]
-        if len(text) > 1_000_000 or not any(len(r) == 7 and "youtube.com" in r[0] for r in rows):
+        text = str(body.get("text") or "")
+        rows = [l.split("\t") for l in text.splitlines() if l.strip() and not l.startswith("#")]
+        yt_rows = [r for r in rows if len(r) == 7 and "youtube.com" in r[0]]
+        if len(text) > 1_000_000 or not yt_rows:
             raise HTTPException(400, "That doesn't look like a cookies.txt file with YouTube cookies in it. Export it "
                                      "from a browser signed in to YouTube, with an extension such as \"Get cookies.txt LOCALLY\".")
+        now = int(time.time())
+        active = [r for r in yt_rows if not (r[4].isdigit() and 0 < int(r[4]) < now)]
+        if not active:
+            raise HTTPException(400, "All YouTube cookies in that file are already expired. Export a fresh cookies.txt.")
         text = text if text.startswith("# Netscape") else "# Netscape HTTP Cookie File\n" + text
         f.write_text(text, encoding="utf-8")
         with contextlib.suppress(OSError):
             f.chmod(0o600)
+        media.set_cookies_enabled(True)
     media._yt_refused_until = 0.0        # try YouTube again straight away
+    media._ROUTE_REFUSED.clear()
     return yt_cookies_get(request)
 
 
@@ -2896,6 +2997,33 @@ def toggle_favorite_template(tid: str, body: dict = Body(...)):
     return {"ok": True, "favorites": favs}
 
 
+@app.get("/api/performance")
+def get_performance():
+    from . import performance
+    return performance.dashboard()
+
+
+@app.put("/api/performance")
+def put_performance(body: dict = Body(...)):
+    from . import engine_transcribe, performance
+    try:
+        saved = performance.save_settings(body)
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+    if saved.get("mode") == "battery_saver":
+        engine_transcribe.unload_all_models()
+    ctx.bump()
+    return performance.dashboard()
+
+
+@app.post("/api/performance/unload")
+def unload_performance_models():
+    from . import engine_transcribe, performance
+    removed = engine_transcribe.unload_all_models()
+    performance.set_runtime(current_task="", active_ai_model="", inference_device="idle")
+    return {"ok": True, "unloaded": removed, "dashboard": performance.dashboard()}
+
+
 @app.get("/api/transcription/settings")
 def get_transcription_config():
     from . import engine_transcribe
@@ -3011,6 +3139,72 @@ def update_clip_title_overlay(jid: str, cid: str, body: dict = Body(...)):
     return {"ok": True, "title_overlay": overlay}
 
 
+@app.post("/api/jobs/{jid}/campaign-captions")
+def generate_campaign_captions_for_job(jid: str, body: dict = Body(default={})):
+    """Generate high-reach viral captions tailored to campaign requirements for every clip in a video."""
+    _job_or_404(jid)
+    _throttle("campcap:" + ctx.uid(), 20, 600, "Wait a moment before generating another batch of campaign captions.")
+    req = str((body or {}).get("campaign_req") or "").strip()[:2000]
+    try:
+        res = jobs.apply_campaign_captions(jid, req)
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, **res}
+
+
+@app.post("/api/jobs/{jid}/clips/{cid}/quick-caption")
+def regenerate_quick_caption(jid: str, cid: str, body: dict = Body(default={})):
+    """Regenerate a ready-to-paste Instagram Reel caption (hook + caption + 5-8 hashtags) with Gemini."""
+    job = _job_or_404(jid)
+    clip = next((c for c in job.get("clips", []) if c["id"] == cid), None)
+    if not clip:
+        raise HTTPException(404, "Clip not found")
+    words = clip.get("custom_words") or []
+    if not words and (Path(job["dir"]) / "words.json").is_file():
+        try:
+            all_w = json.loads((Path(job["dir"]) / "words.json").read_text(encoding="utf-8"))
+            words = [w for w in all_w if clip["start"] - 0.5 <= w["s"] <= clip["end"] + 0.5]
+        except Exception:
+            words = []
+    txt = " ".join(w.get("w", "") for w in words if w.get("w"))
+    who = creators.get(job["creator"]) if job.get("creator") else None
+    camp_obj = creators.campaign(who, job.get("campaign") or "") if (who or job.get("campaign")) else None
+    req = str((body or {}).get("campaign_req") or job.get("campaign_req")
+              or (job.get("options") or {}).get("campaign_req")
+              or (camp_obj or {}).get("brief") or "").strip()
+    caption = brain.generate_quick_instagram_caption(
+        transcript=txt,
+        title=clip.get("title") or job.get("title") or "",
+        hook=clip.get("hook") or "",
+        lang=job.get("lang") or (job.get("options") or {}).get("lang") or "en",
+        hashtags_hint=clip.get("hashtags"),
+        campaign_req=req,
+    )
+    jobs.update_text(jid, cid, {"social_caption": caption})
+    return {"ok": True, "social_caption": caption}
+
+
+@app.post("/api/jobs/{jid}/clips/{cid}/reveal")
+def reveal_clip_in_explorer(jid: str, cid: str):
+    """Open Windows File Explorer with the rendered .mp4 clip selected for instant drag-and-drop."""
+    import subprocess
+    import sys
+    job = _job_or_404(jid)
+    clip = next((c for c in job.get("clips", []) if c["id"] == cid), None)
+    if not clip or not clip.get("file"):
+        raise HTTPException(404, "Rendered clip not found")
+    clip_path = (Path(job["dir"]) / "clips" / clip["file"]).resolve()
+    if not clip_path.is_file():
+        raise HTTPException(404, "Clip video file is missing on disk")
+    if os.name == "nt":
+        subprocess.Popen(["explorer.exe", f"/select,{clip_path}"])
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", str(clip_path)])
+    else:
+        subprocess.Popen(["xdg-open", str(clip_path.parent)])
+    return {"ok": True, "path": str(clip_path)}
+
+
 # ---------------------------------------------------------------- AI Publishing Captions (Part 7)
 @app.get("/api/jobs/{jid}/clips/{cid}/social-captions")
 def get_clip_social_captions_endpoint(jid: str, cid: str):
@@ -3047,6 +3241,15 @@ def generate_clip_social_captions_endpoint(jid: str, cid: str, body: dict = Body
     platform = body.get("platform") or "reels"
     lang = body.get("language") or job.get("language") or "hinglish"
     tone = body.get("tone") or "natural"
+    quality = body.get("quality") or None
+
+    from . import caption_profiles
+    custom_instructions = body.get("custom_instructions")
+    profile_id = str(body.get("profile_id") or "").strip()
+    if profile_id and not isinstance(custom_instructions, dict):
+        prof = caption_profiles.get_profile(ctx.uid(), profile_id)
+        if prof:
+            custom_instructions = prof
 
     data = brain.generate_social_publishing_captions(
         transcript=clip_text,
@@ -3056,10 +3259,96 @@ def generate_clip_social_captions_endpoint(jid: str, cid: str, body: dict = Body
         language=lang,
         count=count,
         tone=tone,
+        custom_instructions=custom_instructions if isinstance(custom_instructions, dict) else None,
+        quality=quality,
     )
     jobs.save_clip_social_captions(job, clip, data)
     ctx.bump()
     return {"ok": True, "data": data}
+
+
+# ---------------------------------------------------------------- Custom Caption Instruction Profiles
+@app.get("/api/caption-profiles")
+def list_caption_profiles():
+    from . import caption_profiles
+    return {"profiles": caption_profiles.list_profiles(ctx.uid())}
+
+
+@app.post("/api/caption-profiles")
+def create_caption_profile(body: dict = Body(...)):
+    from . import caption_profiles
+    prof = caption_profiles.create_profile(ctx.uid(), body)
+    return {"ok": True, "profile": prof}
+
+
+@app.put("/api/caption-profiles/{pid}")
+def update_caption_profile(pid: str, body: dict = Body(...)):
+    from . import caption_profiles
+    try:
+        prof = caption_profiles.update_profile(ctx.uid(), pid, body)
+        return {"ok": True, "profile": prof}
+    except KeyError:
+        raise HTTPException(404, "Profile not found")
+
+
+@app.post("/api/caption-profiles/{pid}/duplicate")
+def duplicate_caption_profile(pid: str):
+    from . import caption_profiles
+    try:
+        prof = caption_profiles.duplicate_profile(ctx.uid(), pid)
+        return {"ok": True, "profile": prof}
+    except KeyError:
+        raise HTTPException(404, "Profile not found")
+
+
+@app.delete("/api/caption-profiles/{pid}")
+def delete_caption_profile(pid: str):
+    from . import caption_profiles
+    if not caption_profiles.delete_profile(ctx.uid(), pid):
+        raise HTTPException(404, "Profile not found")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- Video Source Library
+@app.get("/api/sources")
+def list_video_sources():
+    from . import sources
+    return {"sources": sources.list_sources(ctx.uid())}
+
+
+@app.get("/api/sources/{sid}")
+def get_video_source(sid: str):
+    from . import sources
+    src = sources.get_source(ctx.uid(), sid)
+    if not src:
+        raise HTTPException(404, "Source not found")
+    return {"source": src}
+
+
+@app.post("/api/sources/{sid}/more-clips")
+def generate_more_clips_from_source_endpoint(sid: str, body: dict = Body(default={})):
+    _need_verified()
+    _need_ai()
+    try:
+        job = jobs.create_more_clips_from_source(
+            ctx.uid(),
+            sid,
+            options=body.get("options") if isinstance(body.get("options"), dict) else body,
+            creator=str(body.get("creator") or ""),
+        )
+        ctx.bump()
+        return {"ok": True, "job": jobs.public(job)}
+    except ValueError as e:
+        raise HTTPException(404 if "not found" in str(e).lower() else 400, str(e))
+
+
+@app.delete("/api/sources/{sid}")
+def delete_video_source(sid: str, delete_files: bool = False):
+    from . import sources
+    if not sources.delete_source(ctx.uid(), sid, delete_files=delete_files):
+        raise HTTPException(404, "Source not found")
+    ctx.bump()
+    return {"ok": True}
 
 
 @app.put("/api/jobs/{jid}/clips/{cid}/social-captions")
@@ -3092,6 +3381,201 @@ def run_transcription_benchmark(body: dict = Body(...)):
         return {"ok": True, "results": results}
     except Exception as e:
         raise HTTPException(500, f"Benchmark error: {e}")
+
+def _clip_words(job: dict, clip: dict) -> list:
+    if isinstance(clip.get("custom_words"), list) and clip["custom_words"]:
+        return clip["custom_words"]
+    wf = Path(job["dir"]) / "words.json"
+    if wf.is_file():
+        try:
+            all_w = json.loads(wf.read_text(encoding="utf-8"))
+            return [w for w in all_w if isinstance(w, dict) and float(clip["start"]) - 0.3 <= float(w.get("s", 0)) <= float(clip["end"]) + 0.3]
+        except Exception:
+            pass
+    return []
+
+
+# ================================================================ Subtitles, Audio/SFX & Clip Editor (Parts 2, 4, 5)
+@app.post("/api/jobs/{jid}/clips/{cid}/subtitles/regenerate")
+def regenerate_subtitles_route(jid: str, cid: str, body: dict = Body(default={})):
+    _clip_or_404(jid, cid)
+    try:
+        words = jobs.regenerate_clip_subtitles(jid, cid, lang=str((body or {}).get("lang") or ""), script=str((body or {}).get("script") or ""))
+        return {"ok": True, "words": words}
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.put("/api/jobs/{jid}/clips/{cid}/audio")
+def update_clip_audio_route(jid: str, cid: str, body: dict = Body(...)):
+    job, clip = _clip_or_404(jid, cid)
+    try:
+        updated = jobs.update_clip_audio(jid, cid, body or {}, render_now=bool((body or {}).get("apply")))
+        return {"ok": True, "clip": updated, "job": jobs.public(job)}
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/jobs/{jid}/clips/{cid}/undo")
+def undo_clip_route(jid: str, cid: str):
+    job, _ = _clip_or_404(jid, cid)
+    try:
+        clip = jobs.undo_clip(jid, cid)
+        return {"ok": True, "clip": clip, "job": jobs.public(job)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/jobs/{jid}/clips/{cid}/redo")
+def redo_clip_route(jid: str, cid: str):
+    job, _ = _clip_or_404(jid, cid)
+    try:
+        clip = jobs.redo_clip(jid, cid)
+        return {"ok": True, "clip": clip, "job": jobs.public(job)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/jobs/{jid}/clips/{cid}/split")
+def split_clip_route(jid: str, cid: str, body: dict = Body(...)):
+    job, clip = _clip_or_404(jid, cid)
+    if job["status"] in ("queued", "running") or clip.get("status") in ("queued", "rendering"):
+        raise HTTPException(409, "Clip is still processing.")
+    try:
+        c1, c2 = jobs.split_clip(jid, cid, float((body or {}).get("split_at", 0)))
+        return {"ok": True, "clip": c1, "part2": c2, "job": jobs.public(job)}
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+
+
+# ================================================================ Structured Campaign Requirements & Compliance (Part 3)
+@app.get("/api/compliance/types")
+def get_compliance_types():
+    return {"types": [{"id": k, "label": lbl, "default_method": meth} for k, lbl, meth in compliance.REQ_TYPES]}
+
+
+@app.get("/api/requirements/{scope_type}/{scope_id}")
+def list_requirements_route(scope_type: str, scope_id: str):
+    return {"ok": True, "requirements": compliance.list_requirements(ctx.uid(), scope_type, scope_id)}
+
+
+@app.post("/api/requirements/{scope_type}/{scope_id}")
+def add_requirement_route(scope_type: str, scope_id: str, body: dict = Body(...)):
+    try:
+        req = compliance.upsert_requirement(ctx.uid(), scope_type, scope_id, body or {})
+        ctx.bump()
+        return {"ok": True, "requirement": req}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.put("/api/requirements/{scope_type}/{scope_id}/reorder")
+def reorder_requirements_route(scope_type: str, scope_id: str, body: dict = Body(...)):
+    reqs = compliance.reorder_requirements(ctx.uid(), scope_type, scope_id, (body or {}).get("ids") or [])
+    ctx.bump()
+    return {"ok": True, "requirements": reqs}
+
+
+@app.put("/api/requirements/{scope_type}/{scope_id}/{req_id}")
+def edit_requirement_route(scope_type: str, scope_id: str, req_id: str, body: dict = Body(...)):
+    try:
+        req = compliance.upsert_requirement(ctx.uid(), scope_type, scope_id, body or {}, req_id=req_id)
+        ctx.bump()
+        return {"ok": True, "requirement": req}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/requirements/{scope_type}/{scope_id}/{req_id}")
+def delete_requirement_route(scope_type: str, scope_id: str, req_id: str):
+    if not compliance.delete_requirement(ctx.uid(), req_id):
+        raise HTTPException(404, "Requirement not found")
+    ctx.bump()
+    return {"ok": True}
+
+
+@app.get("/api/jobs/{jid}/clips/{cid}/compliance")
+def get_compliance_route(jid: str, cid: str):
+    job, clip = _clip_or_404(jid, cid)
+    reqs = compliance.effective_requirements(job)
+    results = compliance.get_clip_compliance(jid, cid)
+    return {"ok": True, "requirements": reqs, "results": results}
+
+
+@app.post("/api/jobs/{jid}/clips/{cid}/compliance/check")
+def check_compliance_route(jid: str, cid: str):
+    job, clip = _clip_or_404(jid, cid)
+    words = _clip_words(job, clip)
+    who = creators.get(job["creator"]) if job.get("creator") else None
+    camp_obj = creators.campaign(who, job.get("campaign") or "") if (who or job.get("campaign")) else None
+    res = compliance.evaluate_clip_compliance(job, clip, words, campaign_obj=camp_obj)
+    ctx.bump()
+    return {"ok": True, **res}
+
+
+@app.put("/api/jobs/{jid}/clips/{cid}/compliance/{req_id}")
+def manual_compliance_override_route(jid: str, cid: str, req_id: str, body: dict = Body(...)):
+    _clip_or_404(jid, cid)
+    st = str((body or {}).get("status") or "needs_manual_review")
+    if st not in ("passed", "failed", "needs_manual_review", "not_applicable"):
+        raise HTTPException(400, "Invalid compliance status")
+    ev = str((body or {}).get("evidence") or "Updated manually by reviewer")[:500]
+    row_id = f"{jid}:{cid}:{req_id}"
+    with db.engine.begin() as c:
+        row = c.execute(sa.select(db.campaign_compliance.c.id).where(db.campaign_compliance.c.id == row_id)).first()
+        if row:
+            c.execute(db.campaign_compliance.update().where(db.campaign_compliance.c.id == row_id).values(
+                status=st, evidence=ev, checked_method="manual", checked_at=time.time()
+            ))
+        else:
+            c.execute(db.campaign_compliance.insert().values(
+                id=row_id, job_id=jid, clip_id=cid, user_id=ctx.uid(), req_id=req_id,
+                req_type="custom", title="", status=st, evidence=ev, checked_method="manual", checked_at=time.time()
+            ))
+    ctx.bump()
+    return {"ok": True}
+
+
+# ================================================================ Mobile Pairing & Devices (Part 6)
+@app.post("/api/mobile/pair/create")
+def create_mobile_pairing_route(body: dict = Body(default={})):
+    info = mobile.create_pairing(ctx.uid(), device_label=str((body or {}).get("device_label") or "Mobile device"))
+    return {"ok": True, **info, "qr_url": f"/api/mobile/pair/qr.svg?code={quote(info['code'])}&text={quote(info['deep_link'])}"}
+
+
+@app.get("/api/mobile/pair/qr.svg")
+def pairing_qr_svg_route(code: str = "", text: str = ""):
+    svg = mobile.pairing_card_svg(text or code or "peakcut", code)
+    return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/mobile/pair/redeem")
+def redeem_mobile_pairing_route(request: Request, body: dict = Body(...)):
+    try:
+        auth.throttle("pair:" + _ip(request), 12, 300)
+        res = mobile.redeem_pairing(
+            code_or_token=str((body or {}).get("code") or (body or {}).get("token") or ""),
+            device_name=str((body or {}).get("device_name") or "PeakCut Mobile"),
+            platform=str((body or {}).get("platform") or "android"),
+        )
+        return {"ok": True, **res}
+    except auth.AuthError:
+        raise HTTPException(429, "Too many pairing attempts. Wait a few minutes.")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/mobile/devices")
+def list_mobile_devices_route():
+    return {"ok": True, "devices": mobile.list_devices(ctx.uid())}
+
+
+@app.delete("/api/mobile/devices/{device_id}")
+def revoke_mobile_device_route(device_id: str):
+    if not mobile.revoke_device(ctx.uid(), device_id):
+        raise HTTPException(404, "Mobile device not found")
+    return {"ok": True}
+
 
 def _wait_for_port(seconds: int = 40):
     """After an update the old PeakCut is still closing: wait until its address is free."""

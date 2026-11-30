@@ -79,6 +79,12 @@ _remote_lacks: dict = {}       # language -> until when: the card's machine has 
 
 
 def model_ready(lang: str = fetch_model.DEFAULT) -> bool:
+    try:
+        from . import engine_transcribe
+        if engine_transcribe.get_transcription_settings().get("engine", "whisper").lower() == "whisper":
+            return True
+    except Exception:
+        pass
     return fetch_model.ready(lang)
 
 

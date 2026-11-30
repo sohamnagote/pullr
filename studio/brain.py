@@ -268,7 +268,7 @@ def retry_wait(e, attempt, timeout=None):
     return min(float(wait), LIVE_MAX_WAIT if timeout else MAX_WAIT)
 
 
-def ask_ai(prompt, schema=None, purpose="AI call", timeout=None, audio=None, temperature=0.4, cheap=False, images=None):
+def ask_ai(prompt, schema=None, purpose="AI call", timeout=None, audio=None, temperature=0.4, cheap=False, images=None, models_override=None):
     """Try each model in order, with retries for rate limits and overloads (see retry_wait).
     Returns (the answer, the model that gave it, tokens used) and notes the tokens in the usage record.
 
@@ -279,7 +279,7 @@ def ask_ai(prompt, schema=None, purpose="AI call", timeout=None, audio=None, tem
         raise RuntimeError("The AI is not set up on this server.")
     if audio and not ai.can_hear():
         raise RuntimeError("The AI service in use can't listen to audio.")
-    names = ai.audio_models() if audio else ai.fix_models() if cheap else ai.models()
+    names = list(models_override) if models_override else (ai.audio_models() if audio else ai.fix_models() if cheap else ai.models())
     thinking = ai.fix_thinking() if cheap else ""
     last = None
     for model in names:
@@ -428,7 +428,9 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
         t += WINDOW_SEC - OVERLAP_SEC
     per_window = max(2, min(8, int(np.ceil(max_clips * 1.5 / len(windows))) + 1))
     extra = _game_rules(game)
-    for a, b in windows:
+    from . import performance
+    tasks = []
+    for idx, (a, b) in enumerate(windows):
         chunk = [l for l in lines if a <= l["s"] < b]
         if len(chunk) < 3:
             continue
@@ -438,14 +440,41 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
         if force:
             prompt = prompt.replace("Skip weak moments. Fewer strong clips beat many weak ones. Return [] if nothing is worth clipping.",
                                     "Pick the strongest moments there are, even if they are only mildly good. Never return [].")
-        try:
-            out, used_model, spent = ask_ai(prompt, purpose="Video: clipping anyway" if force else "Video: finding clips")
-            tokens += spent
-            out = out if isinstance(out, list) else [out] if isinstance(out, dict) else []
-            found += [c for c in out if isinstance(c, dict) and a - 5 <= _num(c.get("start"), -1) < b]
-        except Exception as e:  # noqa: BLE001
-            failed, why = failed + 1, str(e)
-            log(f"AI window {a:.0f}-{b:.0f}s failed: {e}")
+        tasks.append((idx, a, b, prompt))
+
+    def _run_window(item):
+        idx, a, b, prompt = item
+        out, mdl, spent = ask_ai(prompt, purpose="Video: clipping anyway" if force else "Video: finding clips")
+        out = out if isinstance(out, list) else [out] if isinstance(out, dict) else []
+        picks = [c for c in out if isinstance(c, dict) and a - 5 <= _num(c.get("start"), -1) < b]
+        return idx, mdl, spent, picks
+
+    win_workers = max(1, min(len(tasks) or 1, performance.concurrency_limits().get("ai_window_workers", 2)))
+    if win_workers > 1 and len(tasks) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(win_workers, thread_name_prefix="aiwin") as ex:
+            futs = [(item, ex.submit(_run_window, item)) for item in tasks]
+            for item, fut in futs:
+                _idx, a, b, _prompt = item
+                try:
+                    _, mdl, spent, picks = fut.result()
+                    used_model = used_model or mdl
+                    tokens += spent
+                    found += picks
+                except Exception as e:  # noqa: BLE001
+                    failed, why = failed + 1, str(e)
+                    log(f"AI window {a:.0f}-{b:.0f}s failed: {e}")
+    else:
+        for item in tasks:
+            _idx, a, b, _prompt = item
+            try:
+                _, mdl, spent, picks = _run_window(item)
+                used_model = used_model or mdl
+                tokens += spent
+                found += picks
+            except Exception as e:  # noqa: BLE001
+                failed, why = failed + 1, str(e)
+                log(f"AI window {a:.0f}-{b:.0f}s failed: {e}")
     if failed and not used_model:
         raise NoAI(f"{why[:300]}")
     note = "Part of the video was skipped because the AI didn't answer." if failed else ""
@@ -460,6 +489,14 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
         if len(clips) >= max_clips:
             break
     clips.sort(key=lambda c: c["start"])
+    # Series grouping: tag consecutive clips within <= 18s that continue a multi-part story
+    for idx in range(len(clips) - 1):
+        cur, nxt = clips[idx], clips[idx + 1]
+        if 0 <= nxt["start"] - cur["end"] <= 18.0 and not cur.get("series"):
+            cur["series"] = "Part 1"
+            nxt["series"] = "Part 2"
+            if nxt.get("hook") and not str(nxt["hook"]).lower().startswith("part"):
+                nxt["hook"] = f"Part 2: {nxt['hook']}"[:64]
     return clips, {"model": used_model, "tokens": tokens, "note": note}
 
 
@@ -1290,7 +1327,7 @@ LANGUAGE RULES:
 - Score each title (0-100) on clarity, hook alignment, curiosity, and absence of fake clickbait. Provide a 1-sentence rationale.
 """
         try:
-            data, _, _ = ask_ai(prompt, HOOK_TITLE_SCHEMA, purpose="Hook-based title generation", timeout=2.5)
+            data, _, _ = ask_ai(prompt, HOOK_TITLE_SCHEMA, purpose="Hook-based title generation", timeout=15.0)
             if isinstance(data, dict) and data.get("titles") and len(data["titles"]) >= 3:
                 return data
         except Exception:
@@ -1412,12 +1449,219 @@ LANGUAGE RULES:
         }
 
 
+QUICK_IG_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "hook_line": {"type": "STRING"},
+        "caption": {"type": "STRING"},
+        "hashtags": {"type": "ARRAY", "items": {"type": "STRING"}},
+    },
+    "required": ["hook_line", "caption", "hashtags"],
+}
+
+
+def generate_quick_instagram_caption(transcript: str, title: str = "", hook: str = "", lang: str = "en",
+                                     hashtags_hint: list | None = None, campaign_req: str = "") -> str:
+    """Generate a high-reach viral Instagram/Reels caption: scroll-stopping hook + retention body + 6-8 hashtags,
+    optionally tailored to specific campaign requirements."""
+    clean_hook = (hook or "").strip()
+    clean_title = (title or "").strip()
+    clean_req = (campaign_req or "").strip()[:1500]
+    snippet = (transcript or "").strip()[:1200]
+    is_hinglish = (lang or "").lower() in ("hinglish", "hi", "hindi") or bool(re.search(
+        r"\b(bhai|yaar|kya|ye|yeh|mat|kaise|kare|karna|nahi|nahin|sach)\b", snippet.lower()
+    ))
+    if config.ai_ready() and (snippet or clean_title or clean_hook or clean_req):
+        lang_rule = (
+            "Write in natural conversational Roman Hinglish (Hindi + English in Latin script, never Devanagari)."
+            if is_hinglish else "Write in sharp, high-retention social media English."
+        )
+        req_block = (
+            f"\nCAMPAIGN REQUIREMENTS (MANDATORY — satisfy EVERY rule, brand mention, CTA, angle, or hashtag requested):\n\"{_safe(clean_req, 1200)}\"\n"
+            if clean_req else ""
+        )
+        prompt = (
+            "You are a viral short-form growth strategist optimizing captions for maximum reach, watch-time, shares, and saves.\n"
+            "Write a high-virality caption for this vertical short video clip.\n"
+            f"- Video title: {_safe(clean_title, 120) or 'Untitled'}\n"
+            f"- Opening on-screen hook: {_safe(clean_hook, 120) or '(none)'}\n"
+            f"- Clip spoken transcript: \"{_safe(snippet, 1200)}\"\n"
+            f"{req_block}\n"
+            "VIRALITY & REACH GUIDELINES:\n"
+            "1. hook_line: 1 scroll-stopping curiosity-gap, bold contrast, or pattern-interrupt line (<= 85 chars) that forces viewers to pause and read/rewatch.\n"
+            "2. caption: 1-2 tight, punchy sentences that amplify curiosity, highlight the payoff/controversy/lesson from the transcript, include a save/share/comment trigger, AND naturally integrate any campaign requirements/CTAs above.\n"
+            "3. hashtags: 6 to 8 high-reach + hyper-niche discovery hashtags (without '#'), including any campaign-required tags.\n"
+            f"4. {lang_rule}\n"
+            "Do not sound generic or robotic, and do not invent false claims unrelated to the clip or campaign."
+        )
+        try:
+            data, _, _ = ask_ai(prompt, QUICK_IG_SCHEMA, purpose="Viral Campaign Caption", timeout=20.0, temperature=0.65)
+            if isinstance(data, dict) and data.get("hook_line") and data.get("caption"):
+                req_tags = [re.sub(r"[^\w]", "", m) for m in re.findall(r"#(\w+)", clean_req)]
+                tags = []
+                for raw_t in req_tags + list(data.get("hashtags") or []) + list(hashtags_hint or []):
+                    hh = re.sub(r"[^\w]", "", str(raw_t).lstrip("#"))
+                    if hh and hh.lower() not in {t.lower() for t in tags}:
+                        tags.append(hh)
+                    if len(tags) >= 8:
+                        break
+                for fallback in ("reels", "viral", "fyp", "trending", "explorepage", "shorts"):
+                    if len(tags) >= 6:
+                        break
+                    if fallback not in {t.lower() for t in tags}:
+                        tags.append(fallback)
+                tag_str = " ".join(f"#{t}" for t in tags[:8])
+                return f"{str(data['hook_line']).strip()}\n\n{str(data['caption']).strip()}\n\n{tag_str}".strip()
+        except Exception:
+            pass
+
+    # Clean offline/fallback formatter respecting campaign requirements
+    lead = clean_hook or clean_title or "Most people miss this exact moment..."
+    body = (snippet[:160].rstrip(" ,.;:") + "...") if len(snippet) > 160 else (snippet or "Save this clip & drop your take below.")
+    if clean_req:
+        req_line = clean_req.splitlines()[0].strip()[:140]
+        body = f"{body}\n\n{req_line}"
+    base_tags = [re.sub(r"[^\w]", "", m) for m in re.findall(r"#(\w+)", clean_req)]
+    for h in (hashtags_hint or []):
+        hh = re.sub(r"[^\w]", "", str(h).lstrip("#"))
+        if hh and hh not in base_tags:
+            base_tags.append(hh)
+    for fallback_tag in ("reels", "instagramreels", "viral", "explore", "trending", "clips"):
+        if len(base_tags) >= 6:
+            break
+        if fallback_tag not in base_tags:
+            base_tags.append(fallback_tag)
+    tag_str = " ".join(f"#{t}" for t in base_tags[:8] if t)
+    return f"{lead}\n\n{body}\n\n{tag_str}".strip()
+
+
+SFX_PLAN_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "events": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "time": {"type": "NUMBER"},
+                    "kind": {"type": "STRING"},
+                    "word": {"type": "STRING"},
+                    "reason": {"type": "STRING"},
+                },
+                "required": ["time", "kind"],
+            },
+        }
+    },
+    "required": ["events"],
+}
+
+VALID_SFX_KINDS = ("pop", "whoosh", "impact", "riser", "ding")
+
+
+def plan_sfx(words: list, dur: float, title: str = "", hook: str = "", requirements: str = "") -> list[dict]:
+    """Use AI (with deterministic timestamp snapping) to place precise sound effects aligned to exact word timestamps."""
+    dur = max(1.5, float(dur or 0))
+    clean_words = [
+        {"w": str(w.get("w") or "").strip(), "s": float(w.get("s", 0.0)), "e": float(w.get("e", 0.0))}
+        for w in (words or [])
+        if str(w.get("w") or "").strip() and 0.0 <= float(w.get("s", 0.0)) < dur
+    ]
+
+    def _snap_events(raw_events: list) -> list[dict]:
+        picked = []
+        for ev in raw_events:
+            if not isinstance(ev, dict):
+                continue
+            try:
+                t = float(ev.get("time", -1))
+            except (TypeError, ValueError):
+                continue
+            kind = str(ev.get("kind") or "pop").lower().strip()
+            if kind not in VALID_SFX_KINDS:
+                kind = "pop"
+            word_hint = re.sub(r"[^\w]", "", str(ev.get("word") or "").lower())
+            # Snap precisely to matching or nearest spoken word start timestamp within 0.45s
+            best_t = t
+            if clean_words:
+                candidates = [w for w in clean_words if abs(w["s"] - t) <= 0.45]
+                if word_hint and candidates:
+                    exact = [w for w in candidates if re.sub(r"[^\w]", "", w["w"].lower()) == word_hint]
+                    if exact:
+                        best_t = min(exact, key=lambda w: abs(w["s"] - t))["s"]
+                    else:
+                        best_t = min(candidates, key=lambda w: abs(w["s"] - t))["s"]
+                elif candidates:
+                    best_t = min(candidates, key=lambda w: abs(w["s"] - t))["s"]
+            best_t = round(max(0.15, min(dur - 0.35, best_t)), 2)
+            if any(abs(best_t - p["time"]) < 1.3 for p in picked):
+                continue
+            picked.append({"time": best_t, "kind": kind, "reason": str(ev.get("reason") or "")[:60]})
+            if len(picked) >= 5:
+                break
+        return sorted(picked, key=lambda x: x["time"])
+
+    if config.ai_ready() and len(clean_words) >= 3:
+        timeline = " ".join(f"[{w['s']:.2f}s]{w['w']}" for w in clean_words[:220])
+        max_sfx = max(2, min(5, int(dur // 7) + 1))
+        prompt = (
+            "You are an expert short-form video sound designer.\n"
+            f"Place 2 to {max_sfx} precision sound effects aligned to EXACT spoken word timestamps inside this {dur:.1f}s clip.\n"
+            f"- Title: {_safe(title, 100) or 'Clip'}\n"
+            f"- Hook: {_safe(hook, 100) or '(none)'}\n"
+            + (f"- Campaign tone/notes: {_safe(requirements, 300)}\n" if requirements else "")
+            + f"- Word-level timeline:\n{timeline}\n\n"
+            "Allowed SFX `kind` values ONLY:\n"
+            "- 'whoosh': fast topic switch, contrast ('but', 'however', 'actually'), or hook pivot\n"
+            "- 'impact': shocking claim, punchline, big reveal, bold number/stat slam\n"
+            "- 'riser': brief build-up right before a key reveal or climax\n"
+            "- 'pop': crisp keyword highlight, emphasis word, quick stat pop\n"
+            "- 'ding': realization, pro-tip, lesson, takeaway moment\n\n"
+            "Rules:\n"
+            "1. Every `time` MUST come directly from the `[...s]` timestamp of the target word.\n"
+            "2. Space SFX at least 1.5 seconds apart so the mix stays clean and professional.\n"
+            "3. Keep every timestamp between 0.2s and end-0.4s."
+        )
+        try:
+            data, _, _ = ask_ai(prompt, SFX_PLAN_SCHEMA, purpose="AI Precise SFX", timeout=15.0, temperature=0.35)
+            if isinstance(data, dict) and isinstance(data.get("events"), list):
+                snapped = _snap_events(data["events"])
+                if snapped:
+                    return snapped
+        except Exception:
+            pass
+
+    # Precise word-timestamp heuristic fallback
+    fallback = []
+    if clean_words:
+        if len(clean_words) > 2 and clean_words[1]["s"] < dur - 1.0:
+            fallback.append({"time": clean_words[1]["s"], "kind": "whoosh", "reason": "Opening hook transition"})
+        for w in clean_words[2:]:
+            txt = w["w"]
+            low = txt.lower().strip(".,!?")
+            if re.search(r"\d", txt):
+                fallback.append({"time": w["s"], "kind": "pop", "reason": f"Stat emphasis: {txt}"})
+            elif txt.endswith("!") or low in ("never", "always", "secret", "truth", "insane", "crazy", "viral", "millions"):
+                fallback.append({"time": w["s"], "kind": "impact", "reason": f"Punchline: {txt}"})
+            elif txt.endswith("?") or low in ("actually", "however", "because", "listen"):
+                fallback.append({"time": w["s"], "kind": "ding", "reason": f"Takeaway: {txt}"})
+        if len(fallback) < 2 and dur >= 4.0:
+            mid = clean_words[len(clean_words) // 2]["s"]
+            fallback.append({"time": mid, "kind": "pop", "reason": "Mid-clip retention beat"})
+    elif dur >= 3.0:
+        fallback = [{"time": round(dur * 0.25, 2), "kind": "whoosh", "reason": "Hook beat"},
+                    {"time": round(dur * 0.65, 2), "kind": "impact", "reason": "Payoff beat"}]
+    return _snap_events(fallback)
+
+
 # ============================================================ AI Publishing Captions Generator (Part 7)
 SOCIAL_CAPTIONS_SCHEMA = {
     "type": "OBJECT",
     "properties": {
         "platform": {"type": "STRING"},
         "language": {"type": "STRING"},
+        "model_used": {"type": "STRING"},
+        "validation_status": {"type": "STRING"},
+        "proofreading_applied": {"type": "BOOLEAN"},
         "captions": {
             "type": "ARRAY",
             "items": {
@@ -1428,7 +1672,8 @@ SOCIAL_CAPTIONS_SCHEMA = {
                     "angle": {"type": "STRING"},
                     "main_caption": {"type": "STRING"},
                     "hashtags": {"type": "ARRAY", "items": {"type": "STRING"}},
-                    "cta": {"type": "STRING"}
+                    "cta": {"type": "STRING"},
+                    "proofread": {"type": "BOOLEAN"}
                 },
                 "required": ["id", "style", "angle", "main_caption", "hashtags"]
             }
@@ -1451,6 +1696,145 @@ CAPTION_STYLES = [
 ]
 
 
+def _build_custom_caption_block(cfg: dict) -> tuple[str, bool]:
+    """Format normalized custom caption instructions for the AI prompt. Returns (prompt_block, is_active)."""
+    if not cfg:
+        return "", False
+    rules = []
+    if cfg.get("include_creator_mention") and cfg.get("creator_name"):
+        rules.append(f"- Original Creator Name: {cfg['creator_name']} (mention naturally when crediting)")
+    if cfg.get("include_instagram_handle") and cfg.get("instagram_handle"):
+        ig = cfg["instagram_handle"]
+        ig_url = f" ({cfg['instagram_url']})" if cfg.get("instagram_url") else ""
+        rules.append(f"- MANDATORY Instagram Handle: {ig}{ig_url}. Include exact handle {ig} in EVERY caption.")
+    if cfg.get("include_youtube_name") and cfg.get("youtube_channel"):
+        yt = cfg["youtube_channel"]
+        yt_url = f" ({cfg['youtube_url']})" if cfg.get("youtube_url") else ""
+        rules.append(f"- MANDATORY YouTube Channel: {yt}{yt_url}. Include exact channel name \"{yt}\" in EVERY caption.")
+    if cfg.get("tone") and cfg["tone"] != "automatic":
+        rules.append(f"- Desired Tone: {cfg['tone']}")
+    if not cfg.get("include_hashtags", True) or cfg.get("max_hashtags", 5) == 0:
+        rules.append("- Hashtags: DISABLED. Return an empty hashtags array [] for every caption.")
+    else:
+        max_h = cfg.get("max_hashtags", 5)
+        custom_tags = cfg.get("custom_hashtags") or ""
+        rules.append(f"- Hashtags: At most {max_h} hashtags per caption." + (f" Always include: {custom_tags}" if custom_tags else ""))
+    if cfg.get("instructions"):
+        rules.append(f"- User Custom Instructions (MUST FOLLOW STRICTLY):\n  {cfg['instructions']}")
+    if not rules:
+        return "", False
+    block = (
+        "\nCUSTOM CAPTION INSTRUCTIONS (HIGHEST PRIORITY — FOLLOW EXACTLY, NEVER INVENT HANDLES OR URLS):\n"
+        + "\n".join(rules)
+        + "\n"
+    )
+    return block, True
+
+
+def _validate_and_enforce_captions(captions: list, cfg: dict | None, has_custom: bool) -> tuple[list, str]:
+    """Verify every generated caption satisfies mandatory handles, channel names, and hashtag limits."""
+    if not captions:
+        return captions, "empty"
+    if not has_custom or not cfg:
+        return captions, "passed"
+
+    ig = cfg.get("instagram_handle") if cfg.get("include_instagram_handle") else ""
+    yt = cfg.get("youtube_channel") if cfg.get("include_youtube_name") else ""
+    cr = cfg.get("creator_name") if cfg.get("include_creator_mention") else ""
+    inc_tags = bool(cfg.get("include_hashtags", True))
+    max_tags = int(cfg.get("max_hashtags") if cfg.get("max_hashtags") is not None else 5)
+    custom_tags = [t.lstrip("#").strip() for t in str(cfg.get("custom_hashtags") or "").split() if t.lstrip("#").strip()]
+
+    had_missing = False
+    fixed = []
+    for c in captions:
+        item = dict(c)
+        text = str(item.get("main_caption") or "").strip()
+        additions = []
+        if cr and cr.lower() not in text.lower():
+            had_missing = True
+            additions.append(f"Credit: {cr}")
+        if ig and ig.lower() not in text.lower():
+            had_missing = True
+            additions.append(ig)
+        if yt and yt.lower() not in text.lower():
+            had_missing = True
+            additions.append(f"YouTube: {yt}")
+        if additions:
+            sep = " · " if not text.endswith(("\n", " ")) else ""
+            text = f"{text}\n\n{' · '.join(additions)}" if "\n" in text or len(text) > 40 else f"{text}{sep}{' · '.join(additions)}"
+        item["main_caption"] = text
+
+        if not inc_tags or max_tags <= 0:
+            if item.get("hashtags"):
+                had_missing = True
+            item["hashtags"] = []
+        else:
+            existing = [str(t).lstrip("#").strip() for t in (item.get("hashtags") or []) if str(t).lstrip("#").strip()]
+            merged = []
+            seen = set()
+            for t in custom_tags + existing:
+                low = t.lower()
+                if low not in seen:
+                    seen.add(low)
+                    merged.append(t)
+            item["hashtags"] = merged[:max_tags]
+        fixed.append(item)
+
+    return fixed, ("corrected" if had_missing else "passed")
+
+
+def proofread_captions(
+    captions: list,
+    cfg: dict | None,
+    transcript: str,
+    platform_label: str,
+    language: str,
+    models_override: list[str] | None = None,
+) -> tuple[list, bool, str]:
+    """Stage 2 proofreading pass: polish grammar, naturalness, and custom instruction compliance."""
+    if not config.ai_ready() or not captions:
+        return captions, False, ""
+    custom_block, has_custom = _build_custom_caption_block(cfg or {})
+    slim = [
+        {"id": c.get("id"), "style": c.get("style"), "angle": c.get("angle"),
+         "main_caption": c.get("main_caption"), "hashtags": c.get("hashtags", []), "cta": c.get("cta", "")}
+        for c in captions
+    ]
+    prompt = f"""You are a senior social media editor proofreading {len(slim)} {platform_label} captions in {language}.
+Fix any grammar, spelling, awkward phrasing, or generic AI filler while keeping each caption's distinct style and angle.
+Verify strict adherence to the clip transcript and custom instructions below. Never invent handles, URLs, or facts.
+
+TRANSCRIPT EXCERPT:
+"{transcript[:600]}"
+{custom_block if has_custom else ""}
+CAPTIONS TO PROOFREAD (JSON):
+{json.dumps(slim, ensure_ascii=False)}
+
+Return the proofread captions in the same order and schema, with proofread=true on each item."""
+    try:
+        out, model_used, _ = ask_ai(
+            prompt,
+            SOCIAL_CAPTIONS_SCHEMA,
+            purpose="Social Captions Proofread",
+            timeout=18.0,
+            temperature=0.2,
+            models_override=models_override,
+        )
+        if isinstance(out, dict) and out.get("captions") and len(out["captions"]) >= len(captions) - 1:
+            res = []
+            for i, c in enumerate(out["captions"]):
+                orig = captions[i] if i < len(captions) else {}
+                item = dict(orig)
+                item.update({k: v for k, v in c.items() if v is not None})
+                item["proofread"] = True
+                res.append(item)
+            return res, True, model_used
+    except Exception:
+        pass
+    return captions, False, ""
+
+
 def generate_social_publishing_captions(
     transcript: str,
     title: str = "",
@@ -1459,20 +1843,29 @@ def generate_social_publishing_captions(
     language: str = "hinglish",
     count: int = 7,
     tone: str = "natural",
+    custom_instructions: dict | None = None,
+    quality: str | None = None,
 ) -> dict:
     """Generate 5 to 10 distinct social media publishing captions across 10 specialized styles.
-    
-    Strict language adherence:
-    - English: Latin script English
-    - Hindi: Devanagari Hindi
-    - Hinglish: Conversational Hindi-English in Roman script
-    - Marathi: Natural Marathi script
-    
-    Includes platform-specific formatting (Instagram Reels vs YouTube Shorts).
+
+    Supports Custom Caption Instructions, model quality tiers (maximum/balanced/fast),
+    Stage-2 proofreading, and mandatory instruction validation.
     """
+    from . import caption_profiles
     count = max(5, min(10, int(count or 7)))
     platform_label = "Instagram Reels" if "reel" in (platform or "").lower() else "YouTube Shorts"
     lang_lower = (language or "hinglish").lower()
+
+    cfg = caption_profiles.normalize_custom_instructions(custom_instructions) if custom_instructions else {}
+    if tone and tone != "natural" and cfg and cfg.get("tone") == "automatic":
+        cfg["tone"] = tone
+    custom_block, has_custom = _build_custom_caption_block(cfg)
+    eff_tone = (cfg.get("tone") if cfg.get("tone") and cfg.get("tone") != "automatic" else tone) or "natural"
+
+    tier = str(quality or ai.caption_quality()).strip().lower()
+    cand_models = ai.caption_models(tier)
+    model_used = "local-synthesizer"
+    proofreading_applied = False
 
     if config.ai_ready():
         prompt = f"""You are an expert social media copywriter and video publishing strategist.
@@ -1481,8 +1874,9 @@ Generate {count} genuinely DISTINCT social media captions for a {platform_label}
 CLIP CONTEXT:
 - Spoken Hook: "{hook or transcript[:120]}"
 - Title: "{title}"
+- Tone Preference: "{eff_tone}"
 - Full Transcript Excerpt: "{transcript[:800]}"
-
+{custom_block}
 STYLES TO USE (select the first {count} styles from this list):
 {chr(10).join(f"- {s[0]}: {s[1]}" for s in CAPTION_STYLES[:count])}
 
@@ -1493,31 +1887,49 @@ LANGUAGE RULES:
  "- LANGUAGE: English. Write in clear, compelling English using Latin script."}
 
 PLATFORM RULES ({platform_label}):
-- Instagram Reels: 2-4 lines of engaging copy, 3-5 relevant niche hashtags (no hashtag spam), and a clear engagement CTA.
-- YouTube Shorts: Punchy first sentence visible before 'more', clean description, 2-3 targeted hashtags.
+- Instagram Reels: 2-4 lines of engaging copy, 3-5 relevant niche hashtags (unless disabled/overridden above), and a clear engagement CTA.
+- YouTube Shorts: Punchy first sentence visible before 'more', clean description, 2-3 targeted hashtags (unless disabled/overridden above).
 
 REQUIREMENTS FOR EACH CAPTION:
 - 'id': 'cap_1', 'cap_2', etc.
 - 'style': The exact style name from the list.
 - 'angle': 1 concise sentence explaining the psychological angle.
 - 'main_caption': The complete caption copy ready to paste.
-- 'hashtags': Array of 2 to 5 relevant lowercase hashtags without '#'.
+- 'hashtags': Array of relevant hashtags without '#' (empty [] if hashtags disabled).
 - 'cta': A natural call-to-action (e.g. 'Drop your thoughts below', 'Save this for later').
-Do NOT fabricate unsupported claims or fake statistics.
+Do NOT fabricate unsupported claims, fake usernames, or fake statistics.
 """
         try:
-            data, _, _ = ask_ai(prompt, SOCIAL_CAPTIONS_SCHEMA, purpose="Social Publishing Captions", timeout=3.5)
+            data, model_used, _ = ask_ai(
+                prompt,
+                SOCIAL_CAPTIONS_SCHEMA,
+                purpose="Social Publishing Captions",
+                timeout=22.0,
+                models_override=cand_models,
+            )
             if isinstance(data, dict) and data.get("captions") and len(data["captions"]) >= 5:
-                # Add default UI states
-                for i, c in enumerate(data["captions"]):
+                caps = data["captions"]
+                caps, proofreading_applied, pr_model = proofread_captions(
+                    caps, cfg, transcript, platform_label, language, models_override=cand_models
+                )
+                if pr_model:
+                    model_used = pr_model
+                caps, val_status = _validate_and_enforce_captions(caps, cfg, has_custom)
+                for i, c in enumerate(caps):
                     c["favorite"] = False
                     c["selected"] = (i == 0)
                     c["user_edited"] = False
+                    c["proofread"] = bool(c.get("proofread", proofreading_applied))
                 return {
                     "platform": platform_label,
                     "language": language,
-                    "count": len(data["captions"]),
-                    "captions": data["captions"],
+                    "count": len(caps),
+                    "custom_instructions_applied": has_custom,
+                    "model_used": model_used,
+                    "quality_tier": tier,
+                    "proofreading_applied": proofreading_applied,
+                    "validation_status": val_status,
+                    "captions": attach_quality_eval(caps, transcript, platform_label),
                 }
         except Exception:
             pass
@@ -1633,13 +2045,71 @@ Do NOT fabricate unsupported claims or fake statistics.
             "favorite": False,
             "selected": (idx == 0),
             "user_edited": False,
+            "proofread": False,
         })
 
+    results, val_status = _validate_and_enforce_captions(results, cfg, has_custom)
     return {
         "platform": platform_label,
         "language": language,
         "count": len(results),
-        "captions": results,
+        "custom_instructions_applied": has_custom,
+        "model_used": "local-synthesizer",
+        "quality_tier": tier,
+        "proofreading_applied": False,
+        "validation_status": val_status,
+        "captions": attach_quality_eval(results, transcript, platform_label),
     }
+
+
+def quality_evaluate_caption_item(item: dict, transcript: str, platform: str = "Instagram Reels", seen_openings: set = None) -> dict:
+    """Honest, signal-grounded quality checks across 7 dimensions without fake numerical virality scores."""
+    copy = str(item.get("main_caption") or "").strip()
+    tags = [str(t).lstrip("#").strip() for t in (item.get("hashtags") or []) if str(t).strip()]
+    cta = str(item.get("cta") or "").strip()
+    tr_words = set(re.findall(r"[a-zA-Z0-9\u0900-\u097f]{4,}", (transcript or "").lower()))
+    cap_words = set(re.findall(r"[a-zA-Z0-9\u0900-\u097f]{4,}", copy.lower()))
+    overlap = len(tr_words & cap_words)
+
+    first_line = copy.splitlines()[0].strip() if copy else ""
+    hook_ok = 12 <= len(first_line) <= 95 and not first_line.lower().startswith(("watch this video", "in this video"))
+    opening_key = " ".join(first_line.lower().split()[:4])
+    is_rep = bool(seen_openings is not None and opening_key and opening_key in seen_openings)
+    if seen_openings is not None and opening_key:
+        seen_openings.add(opening_key)
+
+    generic_hits = sum(1 for g in ("don't forget to like", "check the link in bio", "mind blowing facts", "game changer") if g in copy.lower())
+    read_ok = len(copy) >= 25 and copy.count("\n") <= 8
+    plat_limit = 2200 if "reel" in (platform or "").lower() else 500
+    plat_ok = len(copy) <= plat_limit and (2 <= len(tags) <= (8 if "reel" in (platform or "").lower() else 5))
+
+    return {
+        "relevance": "strong" if overlap >= 2 or not tr_words else "needs_work",
+        "accuracy": "ok" if not generic_hits else "review_generic",
+        "hook_strength": "strong" if hook_ok else "needs_tighter_hook",
+        "readability": "clean" if read_ok else "too_short_or_dense",
+        "repetition": "unique" if not is_rep else "repeated_opening",
+        "hashtag_relevance": "aligned" if 2 <= len(tags) <= 8 else "adjust_count",
+        "platform_suitability": f"Fits {platform}" if plat_ok else f"Trim/adjust for {platform}",
+        "notes": (
+            f"{overlap} transcript term overlap(s)"
+            + ("; vary opening line" if is_rep else "")
+            + ("; strengthen opening hook" if not hook_ok else "")
+            + ("; remove generic filler" if generic_hits else "")
+        ).strip("; "),
+    }
+
+
+def attach_quality_eval(captions: list, transcript: str, platform: str = "Instagram Reels") -> list:
+    seen = set()
+    out = []
+    for item in captions or []:
+        if not isinstance(item, dict):
+            continue
+        item_copy = dict(item)
+        item_copy["quality_eval"] = quality_evaluate_caption_item(item_copy, transcript, platform, seen)
+        out.append(item_copy)
+    return out
+
 
 

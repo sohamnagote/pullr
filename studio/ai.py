@@ -121,18 +121,87 @@ def base_url() -> str:
 
 def ready() -> bool:
     c = current()
-    return bool(c["provider"] in PROVIDERS and c["models"] and base_url() and (c["key"] or c["provider"] in NO_KEY))
+    return bool(c["provider"] in PROVIDERS and c["models"] and base_url() and (key() or c["provider"] in NO_KEY))
 
 
 def public() -> dict:
     """What the settings page may see. The key itself never leaves the server: only whether there is one, and
     its last four characters so the owner can tell which key it is."""
     c = current()
-    return {"provider": c["provider"], "models": c["models"], "base_url": c["base_url"], "has_key": bool(c["key"]),
-            "key_hint": c["key"][-4:] if len(c["key"]) >= 12 else "", "ready": ready(), "label": label(),
+    active_k = key() or c["key"]
+    return {"provider": c["provider"], "models": c["models"], "base_url": c["base_url"], "has_key": bool(active_k),
+            "key_hint": active_k[-4:] if len(active_k) >= 12 else "", "ready": ready(), "label": label(),
             "saved_here": bool(_from_dashboard().get("provider")),
+            "caption_quality": caption_quality_info(),
             "providers": [{"id": k, "label": v[0], "address": v[1], "needs_key": k not in NO_KEY, "key_url": v[3], "example": v[4]}
                           for k, v in PROVIDERS.items()]}
+
+
+CAPTION_QUALITY_TIERS = ("maximum", "balanced", "fast")
+_CAPTION_TIER_GEMINI_MODELS = {
+    "maximum": ["gemini-2.5-pro", "gemini-2.5-flash"],
+    "balanced": ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
+    "fast": ["gemini-2.5-flash-lite", "gemini-2.5-flash"],
+}
+
+
+def caption_quality() -> str:
+    d = _from_dashboard()
+    t = str(d.get("caption_quality") or os.environ.get("PEAKCUT_CAPTION_QUALITY") or "maximum").strip().lower()
+    return t if t in CAPTION_QUALITY_TIERS else "maximum"
+
+
+def set_caption_quality(tier: str) -> dict:
+    t = str(tier or "").strip().lower()
+    if t not in CAPTION_QUALITY_TIERS:
+        raise ValueError("Quality must be maximum, balanced, or fast.")
+    with _lock:
+        d = dict(_from_dashboard())
+        d["caption_quality"] = t
+        f = _file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d), encoding="utf-8")
+        tmp.replace(f)
+        _saved["at"] = None
+    return caption_quality_info()
+
+
+def caption_models(tier: str | None = None) -> list[str]:
+    """Ordered candidate models for social caption generation based on quality tier."""
+    t = str(tier or caption_quality()).strip().lower()
+    if t not in CAPTION_QUALITY_TIERS:
+        t = "maximum"
+    configured = list(models())
+    if provider() != "gemini":
+        return configured
+    # If a custom base URL (e.g. test mock) is active, respect configured models first
+    if base_url() and "generativelanguage.googleapis.com" not in base_url():
+        return configured
+    preferred = list(_CAPTION_TIER_GEMINI_MODELS.get(t, []))
+    out = []
+    for m in preferred + configured:
+        if m and m not in out:
+            out.append(m)
+    return out
+
+
+def caption_quality_info() -> dict:
+    t = caption_quality()
+    cands = caption_models(t)
+    sel = cands[0] if cands else (models()[0] if models() else "")
+    billing_note = (
+        "Pro models (gemini-2.5-pro) may require a billed Gemini API tier; PeakCut automatically falls back to Flash if unavailable."
+        if t == "maximum" and provider() == "gemini"
+        else "Runs on your configured AI provider."
+    )
+    return {
+        "tier": t,
+        "selected_model": sel,
+        "models": cands,
+        "available": ready(),
+        "billing_note": billing_note,
+    }
 
 
 def save(provider_id: str, model_ids, address: str = "", new_key=None) -> dict:
@@ -463,19 +532,78 @@ def _parse(text):
     return out
 
 
-# ---------------------------------------------------------------- one call
+# ---------------------------------------------------------------- one call (pooled + deduplicated + cached)
+_http_tls = threading.local()
+_req_cache_lock = threading.Lock()
+_req_cache: dict = {}        # digest -> (expires_at, parsed_json)
+_inflight: dict = {}         # digest -> threading.Event
+_CACHE_TTL = 900.0
+_CACHE_MAX = 128
+
+
+def _http() -> httpx.Client:
+    c = getattr(_http_tls, "client", None)
+    if c is None or c.is_closed:
+        c = httpx.Client(limits=httpx.Limits(max_connections=32, max_keepalive_connections=16))
+        _http_tls.client = c
+    return c
+
+
+def _call_digest(how: str, model: str, prompt: str, schema: dict, temperature: float, images, thinking: str) -> str | None:
+    if images:
+        return None
+    h = hashlib.sha256()
+    h.update(f"{how}|{model}|{temperature:.2f}|{thinking}|".encode("utf-8"))
+    h.update(prompt.encode("utf-8", errors="ignore"))
+    h.update(json.dumps(schema, sort_keys=True).encode("utf-8"))
+    return h.hexdigest()
+
+
 def call(model: str, prompt: str, schema: dict, timeout: float | None = None, temperature: float = 0.4,
-         images=None, thinking: str = ""):
+         images=None, thinking: str = "", use_cache: bool = True):
     """Ask one model. Returns (the parsed JSON answer, tokens sent, tokens written back).
 
-    `timeout` is how long one answer may take. A live stream passes a short one, because a slow
-    answer must not stop the recording. `images`: pictures shown with the question, as (bytes, type) pairs,
-    for the models that can look at them. `thinking` is only understood by Gemini (a number is a thinking
-    budget, a word a thinking level) and is left out for every other service."""
+    Includes connection pooling, in-flight request deduplication, and short-TTL caching for identical
+    non-media prompts so duplicate UI actions or retries never waste API quota.
+    """
     how = PROVIDERS[provider()][2]
-    if how == "gemini":
-        return _gemini(model, prompt, schema, timeout, temperature, images=images, thinking=thinking)
-    return {"openai": _openai, "anthropic": _anthropic}[how](model, prompt, schema, timeout, temperature, images=images)
+    digest = _call_digest(how, model, prompt, schema, temperature, images, thinking) if use_cache else None
+    ev = None
+    is_owner = False
+    if digest:
+        now = time.time()
+        with _req_cache_lock:
+            hit = _req_cache.get(digest)
+            if hit and hit[0] > now:
+                return json.loads(json.dumps(hit[1])), 0, 0
+            ev = _inflight.get(digest)
+            if ev is None:
+                ev = threading.Event()
+                _inflight[digest] = ev
+                is_owner = True
+        if not is_owner and ev is not None:
+            ev.wait(timeout=timeout or 60)
+            with _req_cache_lock:
+                hit = _req_cache.get(digest)
+                if hit and hit[0] > time.time():
+                    return json.loads(json.dumps(hit[1])), 0, 0
+    try:
+        if how == "gemini":
+            res = _gemini(model, prompt, schema, timeout, temperature, images=images, thinking=thinking)
+        else:
+            res = {"openai": _openai, "anthropic": _anthropic}[how](model, prompt, schema, timeout, temperature, images=images)
+        if digest and is_owner:
+            with _req_cache_lock:
+                if len(_req_cache) >= _CACHE_MAX:
+                    oldest = min(_req_cache, key=lambda k: _req_cache[k][0])
+                    _req_cache.pop(oldest, None)
+                _req_cache[digest] = (time.time() + _CACHE_TTL, json.loads(json.dumps(res[0])))
+        return res
+    finally:
+        if digest and is_owner and ev is not None:
+            with _req_cache_lock:
+                _inflight.pop(digest, None)
+            ev.set()
 
 
 # ---------------------------------------------------------------- Gemini only: hearing sound
@@ -644,12 +772,12 @@ def _gemini(model, prompt, schema, timeout=None, temperature=0.4, images=None, a
         headers = {"x-goog-api-key": raw_k}
         t0 = time.time()
         try:
-            r = httpx.post(url, json=body, headers=headers, timeout=timeout or 120)
+            r = _http().post(url, json=body, headers=headers, timeout=timeout or 120)
             used_plain = False
             if r.status_code in (400, 422) and "api key" not in r.text.lower() and "api_key" not in r.text.lower():
                 # Models like Gemma in the Gemini list support generateContent without responseSchema.
                 plain = {"contents": [{"role": "user", "parts": media + [{"text": _wrapped(prompt, schema)}]}]}
-                r = httpx.post(url, json=plain, headers=headers, timeout=timeout or 120)
+                r = _http().post(url, json=plain, headers=headers, timeout=timeout or 120)
                 used_plain = True
 
             duration_ms = int((time.time() - t0) * 1000)
@@ -681,17 +809,34 @@ def _gemini(model, prompt, schema, timeout=None, temperature=0.4, images=None, a
             # Error handling & classification
             status = r.status_code
             err_cat = "Server Error"
-            if status == 429:
+            low_body = r.text.lower()
+            if status == 429 or (status == 403 and ("quota" in low_body or "rate" in low_body or "resource_exhausted" in low_body)):
                 err_cat = "Quota Exhausted"
                 vault.mark_key_quota_exhausted(kid, r.text)
                 if proj_id != "Unknown":
                     exhausted_projects.add(proj_id)
+            elif status == 404:
+                # 404 is a model/endpoint error, not a bad API key — do not blame or switch keys
+                vault.log_request(
+                    feature="generation",
+                    kid=kid,
+                    project_id=proj_id,
+                    model=model,
+                    status_code=status,
+                    error_category="Model Unavailable",
+                    duration_ms=duration_ms,
+                    retries=attempt,
+                    failover=(attempt > 0),
+                )
+                raise AIError(f"HTTP {status} {r.text[:200]}")
             elif status in (401, 403):
                 err_cat = "Auth Failure" if status == 401 else "Permission Denied"
                 vault.mark_key_error(kid, "Authentication Failed" if status == 401 else "Permission Denied", r.text)
             elif status in (500, 502, 503, 504):
                 err_cat = "Service Overload"
                 vault.mark_key_error(kid, "Temporarily Unavailable", r.text)
+                if attempt < 2:
+                    time.sleep(min(4.0, 0.75 * (2 ** attempt)))
 
             vault.log_request(
                 feature="generation",

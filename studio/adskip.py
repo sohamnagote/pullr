@@ -50,8 +50,8 @@ def _when(s):
 
 
 def parse(text: str, base: str = "") -> tuple:
-    """(target duration, ended, [segments]) of a media playlist; each segment {uri, dur, ad, lines}."""
-    ads, segs, cur, target, ended = [], [], [], 2, False
+    """(target duration, version, ended, [segments]) of a media playlist; each segment {uri, dur, ad, lines, map}."""
+    ads, segs, cur, target, version, cur_map, ended = [], [], [], 2, 3, "", False
     for line in text.splitlines():
         line = line.strip()
         if not line:
@@ -66,6 +66,18 @@ def parse(text: str, base: str = "") -> tuple:
                     length = 0.0
                 if start is not None:
                     ads.append((start, start + max(length, 0.5)))
+        elif line.startswith("#EXT-X-VERSION:"):
+            try:
+                version = max(version, int(float(line.split(":", 1)[1])))
+            except ValueError:
+                pass
+        elif line.startswith("#EXT-X-MAP:"):
+            a = _attrs(line)
+            u = a.get("URI") or ""
+            if u:
+                abs_u = urllib.parse.urljoin(base, u)
+                br = f',BYTERANGE="{a["BYTERANGE"]}"' if a.get("BYTERANGE") else ""
+                cur_map = f'#EXT-X-MAP:URI="{abs_u}"{br}'
         elif line.startswith("#EXT-X-TARGETDURATION:"):
             try:
                 target = int(float(line.split(":", 1)[1]))
@@ -84,17 +96,16 @@ def parse(text: str, base: str = "") -> tuple:
                 dur = 2.0
             pdt = next((_when(x.split(":", 1)[1]) for x in cur if x.startswith("#EXT-X-PROGRAM-DATE-TIME")), None)
             segs.append({"uri": urllib.parse.urljoin(base, line), "dur": dur, "title": title, "pdt": pdt,
-                         "lines": [x for x in cur if not x.startswith("#EXT-X-DISCONTINUITY")]})
+                         "map": cur_map, "lines": [x for x in cur if not x.startswith("#EXT-X-DISCONTINUITY")]})
             cur = []
     for s in segs:
         s["ad"] = "amazon" in s["title"].lower() or (s["pdt"] is not None and any(a <= s["pdt"] < b for a, b in ads))
-    return target, ended, segs
+    return target, version, ended, segs
 
 
 def relay(upstream: str, text: str) -> str:
-    """The playlist without its ads. Kept pieces are numbered in a row of their own, so ffmpeg never sees a gap in
-    the numbers; the first piece after an ad starts a new stretch (a discontinuity)."""
-    target, ended, segs = parse(text, upstream)
+    """The playlist without its ads (supporting both MPEG-TS and fMP4/#EXT-X-MAP streams)."""
+    target, version, ended, segs = parse(text, upstream)
     with _lock:
         st = _streams.setdefault(upstream, {"next": 0, "kept": collections.deque(maxlen=KEEP), "seen": collections.OrderedDict(),
                                             "gap": False, "t": 0.0})
@@ -115,11 +126,21 @@ def relay(upstream: str, text: str) -> str:
         kept = list(st["kept"])
         for k in [k for k, v in _streams.items() if time.time() - v["t"] > 900]:       # streams nobody reads any more
             _streams.pop(k, None)
-    out = ["#EXTM3U", "#EXT-X-VERSION:3", f"#EXT-X-TARGETDURATION:{max(target, 1)}",
+    has_map = any(s.get("map") for _, s, _ in kept)
+    out_ver = max(version, 6 if has_map else 3)
+    out = ["#EXTM3U", f"#EXT-X-VERSION:{out_ver}", f"#EXT-X-TARGETDURATION:{max(target, 1)}",
            f"#EXT-X-MEDIA-SEQUENCE:{kept[0][0] if kept else 0}"]
+    if has_map:
+        out.append("#EXT-X-INDEPENDENT-SEGMENTS")
+    last_map = ""
     for _, s, gap in kept:
         if gap:
             out.append("#EXT-X-DISCONTINUITY")
+            last_map = ""
+        m = s.get("map") or ""
+        if m and m != last_map:
+            out.append(m)
+            last_map = m
         out += s["lines"]
         out.append(s["uri"])
     if ended:

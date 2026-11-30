@@ -20,7 +20,16 @@ def _load_dotenv():
 
 
 _load_dotenv()
-env = os.environ.get
+_raw_env = os.environ.get
+
+
+def env(name: str, default=None):
+    """Read PULLR_* first when a PEAKCUT_* key is requested, preserving full backward compatibility."""
+    if isinstance(name, str) and name.startswith("PEAKCUT_"):
+        v = _raw_env("PULLR_" + name[8:])
+        if v is not None:
+            return v
+    return _raw_env(name, default)
 
 
 _kept: dict = {}
@@ -177,8 +186,8 @@ SESSION_DAYS = int(env("PEAKCUT_SESSION_DAYS", "30"))
 ACCOUNTS = env("PEAKCUT_ACCOUNTS", "0") == "1"
 # The two buttons along the top of the dashboard: the project's code, and where to follow its maker (feedback goes
 # there too). Set either to an empty value to hide that button, or point them at your own pages in a fork.
-REPO_URL = env("PEAKCUT_REPO_URL", "https://github.com/haziqahmedqasmi/peakcut").strip()
-FOLLOW_URL = env("PEAKCUT_FOLLOW_URL", "https://www.instagram.com/haziq.builds/").strip()
+REPO_URL = env("PEAKCUT_REPO_URL", "https://github.com/sohamnagote/pullr").strip()
+FOLLOW_URL = env("PEAKCUT_FOLLOW_URL", "").strip()
 
 # ---------------------------------------------------------------- limits (per user, and for the whole server)
 # Your own PeakCut has no limits unless you set them: 0 (the default) means "none" for every limit below. The
@@ -284,8 +293,8 @@ OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
 
 # The release people are told about: the What's new pop-up (web/index.html WN_VER is the same string), the bell
 # notice every account gets once, and the "new version" note an open page shows when it is older than this.
-RELEASE = "2026-11-26"
-RELEASE_NOTICE = env("PEAKCUT_RELEASE_NOTICE", "1") == "1"
+RELEASE = "2026-11-30"
+RELEASE_NOTICE = env("PEAKCUT_RELEASE_NOTICE", "0") == "1"
 
 # https served by PeakCut itself, without a web server in front: both files set, and the site answers on https.
 # Meta only sends people back to https addresses after they connect Instagram. Leave empty for plain http.
