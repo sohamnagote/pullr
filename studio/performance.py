@@ -422,23 +422,23 @@ def concurrency_limits() -> dict:
         }
     if m == "max_throughput":
         return {
-            "job_workers": 4 if ram_free >= 0.8 else 3,
-            "render_workers": max(6, min(8, cores // 2)) if ram_free >= 0.6 else 4,
-            "ai_window_workers": 8,
-            "whisper_batch_size": 24 if caps["cuda_ready"] else 2,
+            "job_workers": 6 if ram_free >= 0.8 else 4,
+            "render_workers": max(8, min(12, cores)) if ram_free >= 0.6 else 6,
+            "ai_window_workers": 10,
+            "whisper_batch_size": 32 if caps["cuda_ready"] else 4,
             "max_cached_cuda_models": 1,
             "cpu_threads": max(8, cores),
-            "busy_cpu": 99.0,
+            "busy_cpu": 99.5,
         }
     if m == "high_performance":
         return {
-            "job_workers": 3 if ram_free >= 0.8 else 2,
-            "render_workers": max(5, min(7, cores // 2)) if ram_free >= 0.6 else 4,
-            "ai_window_workers": 6,
-            "whisper_batch_size": 16 if caps["cuda_ready"] else 2,
+            "job_workers": 4 if ram_free >= 0.8 else 3,
+            "render_workers": max(6, min(10, cores)) if ram_free >= 0.6 else 4,
+            "ai_window_workers": 8,
+            "whisper_batch_size": 24 if caps["cuda_ready"] else 2,
             "max_cached_cuda_models": 1,   # 6GB VRAM: keep 1 large GPU model warm, never stack multiple!
-            "cpu_threads": max(6, cores // 2),
-            "busy_cpu": 96.0,
+            "cpu_threads": max(8, cores),
+            "busy_cpu": 97.0,
         }
     return {
         "job_workers": 2,

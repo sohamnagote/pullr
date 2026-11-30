@@ -15,11 +15,11 @@ from pathlib import Path
 
 from . import ai, brain, bulk, compliance, config, creators, ctx, db, facecam, fetch_model, games, hashtags, load, media, quality, render, roman, safe, sources, templates, transcribe, usage
 
-# Resource-aware stage concurrency limits (calibrated for 16GB RAM + 6GB GPU laptops)
-_DL_SEM = threading.Semaphore(max(1, int(config.env("PULLR_MAX_DL", "2"))))
+# Resource-aware stage concurrency limits (full-throughput defaults for 16-core / 16GB / RTX 4050)
+_DL_SEM = threading.Semaphore(max(1, int(config.env("PULLR_MAX_DL", "6"))))
 _ASR_SEM = threading.Semaphore(max(1, int(config.env("PULLR_MAX_ASR", "1"))))
-_AI_SEM = threading.Semaphore(max(1, int(config.env("PULLR_MAX_AI", "2"))))
-_RENDER_SEM = threading.Semaphore(max(1, int(config.env("PULLR_MAX_RENDER", "2"))))
+_AI_SEM = threading.Semaphore(max(1, int(config.env("PULLR_MAX_AI", "6"))))
+_RENDER_SEM = threading.Semaphore(max(1, int(config.env("PULLR_MAX_RENDER", "8"))))
 
 class _FairQueue:
     """Whose video is next. Each person has their own line and the lines take turns, so someone who adds ten
@@ -43,7 +43,7 @@ class _FairQueue:
         from . import performance
         lim = performance.concurrency_limits()
         max_w = min(config.JOB_WORKERS, int(lim.get("job_workers", config.JOB_WORKERS)))
-        return self.running < max_w and time.time() - self.last_start > 6 and not load.busy()
+        return self.running < max_w and time.time() - self.last_start > 1.0 and not load.busy()
 
     def done(self, jid=None):
         with self.cv:
@@ -1879,7 +1879,7 @@ def _run_job(job):
 
     from . import performance
     lim = performance.concurrency_limits()
-    renders = ThreadPoolExecutor(max(1, min(8, int(lim.get("render_workers", 5)))))
+    renders = ThreadPoolExecutor(max(1, min(12, int(lim.get("render_workers", 8)))))
     futures = []
     step = BLOCK * 16000 if span > PROGRESSIVE_FROM else hi - lo
     blocks = [(x, min(hi, x + step)) for x in range(lo, hi, step)] or [(lo, hi)]

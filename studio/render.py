@@ -798,7 +798,8 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
         a_map = "[aout]"
     else:
         a_map = "0:a:0"
-    base = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", "-i", str(src), *more,
+    base = ["ffmpeg", "-y", "-v", "error", "-threads", "0", "-filter_complex_threads", "0",
+            "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", "-i", str(src), *more,
             "-filter_complex", fc, "-map", f"[{last}]", "-map", a_map]
     if a_map == "0:a:0":
         base += ["-af", af_chain]
@@ -823,10 +824,14 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
     x264_cfg = {
         "fast": ["-crf", "22", "-preset", "ultrafast"],
         "balanced": ["-crf", "21", "-preset", "superfast"],
-        "quality": ["-crf", "18", "-preset", "veryfast"],
+        "quality": ["-crf", "19", "-preset", "superfast"],
     }[prof]
-    w_cnt = max(1, int(performance.concurrency_limits().get("render_workers", 6)))
-    x264_threads = str(max(2, min(6, (os.cpu_count() or 16) // max(1, min(6, w_cnt)) + 1)))
+    m_mode = performance.mode()
+    if m_mode in ("max_throughput", "high_performance"):
+        x264_threads = "0"
+    else:
+        w_cnt = max(1, int(performance.concurrency_limits().get("render_workers", 6)))
+        x264_threads = str(max(4, min(8, (os.cpu_count() or 16) // max(1, min(4, w_cnt)) + 2)))
     qsv_cfg = {
         "fast": ["-global_quality", "24", "-preset", "veryfast"],
         "balanced": ["-global_quality", "22", "-preset", "faster"],
