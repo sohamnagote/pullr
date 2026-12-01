@@ -1293,6 +1293,16 @@ def _carry_on(job, s, attached=None, resumed=None):
     s.start_chat()
 
 
+def stop_session(jid: str, note: str = "Stopped by you") -> bool:
+    """Stop an active live recording session cleanly by job ID."""
+    s = SESSIONS.get(jid)
+    if s is None:
+        capture.forget(jid)
+        return False
+    s.stop(note)
+    return True
+
+
 def start_session(creator: dict, url=None) -> dict:
     url = normalize(url or creator.get("channel") or "")
     if not re.match(r"^https?://[^/]+\.[^/]+/", url + "/"):

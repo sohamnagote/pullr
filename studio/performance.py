@@ -127,16 +127,45 @@ def export_profile() -> str:
     return get_settings()["export_profile"]
 
 
+def _nvidia_pkg_roots() -> list[Path]:
+    """Find every installed `nvidia` namespace directory across venvs and standalone runtime site-packages."""
+    roots: list[Path] = []
+    seen: set[str] = set()
+
+    def _add(p: Path):
+        try:
+            if p.is_dir():
+                rp = str(p.resolve()).lower()
+                if rp not in seen:
+                    seen.add(rp)
+                    roots.append(p)
+        except OSError:
+            pass
+
+    _add(Path(sys.prefix) / "Lib" / "site-packages" / "nvidia")
+    _add(Path(__file__).resolve().parent.parent.parent / "runtime" / "site-packages" / "nvidia")
+    for entry in sys.path:
+        if entry:
+            _add(Path(entry) / "nvidia")
+    try:
+        import nvidia  # type: ignore
+        for p in getattr(nvidia, "__path__", []) or []:
+            _add(Path(p))
+    except Exception:
+        pass
+    return roots
+
+
 def _register_nvidia_dlls() -> list[str]:
     """Ensure pip-installed nvidia CUDA 12 runtime bin dirs are on Windows DLL search path."""
     found_dirs = []
     if os.name == "nt":
-        sp = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia"
-        if sp.is_dir():
+        for sp in _nvidia_pkg_roots():
             for bin_dir in sp.glob("*/bin"):
                 if bin_dir.is_dir():
                     s = str(bin_dir)
-                    found_dirs.append(s)
+                    if s not in found_dirs:
+                        found_dirs.append(s)
                     try:
                         os.add_dll_directory(s)
                     except OSError:
@@ -150,8 +179,7 @@ def _find_dll(name_glob: str) -> str:
     """Check if a required CUDA runtime DLL is loadable via nvidia package dirs or PATH."""
     _register_nvidia_dlls()
     search_roots = []
-    sp = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia"
-    if sp.is_dir():
+    for sp in _nvidia_pkg_roots():
         search_roots.extend(p for p in sp.glob("*/bin") if p.is_dir())
     for p in os.environ.get("PATH", "").split(os.pathsep):
         if p and Path(p).is_dir():

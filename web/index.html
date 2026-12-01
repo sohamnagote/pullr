@@ -3512,6 +3512,7 @@ textarea.cpg-in{height:auto;padding:8px 12px;resize:vertical}.cpg-in:focus{borde
     <header class="topbar"><button class="icon-btn menu" data-act="menu" id="menuBtn" aria-label="Open menu"></button>
       <span id="tpic"></span><div class="titles"><h1 id="title"></h1><p id="subtitle"></p></div><nav class="utabs" id="utabs" role="tablist" aria-label="Streamer sections"></nav><div class="row" id="actions"></div></header>
     <div id="vbanner"></div>
+    <div id="backendBanner" hidden style="margin:8px 20px 0"></div>
     <div id="heroSlot"></div>
     <div class="content" id="view"></div>
   </main>
@@ -3612,13 +3613,86 @@ const clock = t => new Date(t * 1000).toLocaleString([], {weekday:"short", hour:
 const when = t => new Date(t * 1000).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"});
 const opts = (map, val) => Object.entries(map).map(([k, v]) => `<option value="${esc(k)}"${String(k) === String(val) ? " selected" : ""}>${esc(v)}</option>`).join("");
 
+S.conn ||= { state: "Running", failures: 0, lastError: "", timer: 0 };
+function renderBackendBanner() {
+  const b = $("#backendBanner");
+  if (!b) return;
+  if (S.conn.state === "Running") {
+    b.hidden = true;
+    b.innerHTML = "";
+    return;
+  }
+  const unavail = S.conn.state === "Unavailable";
+  b.hidden = false;
+  b.innerHTML = `<div class="card" style="padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border:1px solid ${unavail ? "var(--bad)" : "var(--warn)"};background:${unavail ? "rgba(255,69,58,0.10)" : "rgba(255,159,10,0.10)"}">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <span class="pill ${unavail ? "bad" : "brand"}">${esc(S.conn.state)}</span>
+      <span><b>${unavail ? "PULLR backend unavailable." : "Backend connection degraded — reconnecting…"}</b> <small class="sub">${esc(S.conn.lastError || "Waiting for local server on 127.0.0.1")}</small></span>
+    </div>
+    <div class="row" style="gap:8px">
+      <button type="button" class="btn sm" onclick="probeBackendNow()">Retry</button>
+      <button type="button" class="btn sm ghost" onclick="go('settings','diagnostics')">Diagnostics</button>
+    </div>
+  </div>`;
+}
+async function probeBackendNow() {
+  try {
+    const r = await fetch("/healthz", { cache: "no-store" });
+    if (r.ok) {
+      setConnState(true);
+      await tick();
+      return true;
+    }
+  } catch {}
+  return false;
+}
+function setConnState(ok, errMsg = "") {
+  const wasBad = S.conn.state !== "Running";
+  if (ok) {
+    S.conn.failures = 0;
+    S.conn.lastError = "";
+    S.conn.state = "Running";
+    if (S.conn.timer) { clearTimeout(S.conn.timer); S.conn.timer = 0; }
+    renderBackendBanner();
+    if (wasBad) toast("Backend reconnected.", "ok");
+    return;
+  }
+  S.conn.failures = (S.conn.failures || 0) + 1;
+  S.conn.lastError = String(errMsg || "Connection failed");
+  S.conn.state = S.conn.failures >= 2 ? "Unavailable" : "Degraded";
+  renderBackendBanner();
+  if (!S.conn.timer) {
+    S.conn.timer = setTimeout(async () => {
+      S.conn.timer = 0;
+      const recovered = await probeBackendNow();
+      if (!recovered && S.conn.state !== "Running") setConnState(false, S.conn.lastError);
+    }, 2200);
+  }
+}
+
 async function api(path, opt = {}) {
   const base = (() => { try { return localStorage.getItem("peakcut_server") || ""; } catch { return ""; } })();
   const tok = (() => { try { return localStorage.getItem("peakcut_bearer") || ""; } catch { return ""; } })();
   const headers = {...(opt.headers || {})};
   if (tok && !headers.Authorization) headers.Authorization = "Bearer " + tok;
-  const r = await fetch((path.startsWith("/") ? base : "") + path, {...opt, headers});
+  const ctrl = !opt.signal ? new AbortController() : null;
+  const tid = ctrl ? setTimeout(() => ctrl.abort(), opt.timeoutMs || 30000) : 0;
+  let r;
+  try {
+    r = await fetch((path.startsWith("/") ? base : "") + path, {...opt, headers, signal: opt.signal || ctrl.signal});
+  } catch (err) {
+    if (tid) clearTimeout(tid);
+    const msg = err?.name === "AbortError" ? "Request timed out waiting for backend." : "Cannot reach PULLR backend.";
+    setConnState(false, msg);
+    throw new Error(msg);
+  }
+  if (tid) clearTimeout(tid);
   if (r.status === 401) { location.href = "/login"; throw new Error("Please sign in."); }
+  if (r.status >= 502 && r.status <= 504) {
+    setConnState(false, `HTTP ${r.status} ${r.statusText}`);
+    throw new Error(`Backend unavailable (HTTP ${r.status}).`);
+  }
+  setConnState(true);
   if (!r.ok) { let d = r.statusText; try { d = (await r.json()).detail || d; } catch {} throw new Error(typeof d === "string" ? d : "Something went wrong"); }
   return r.json();
 }
@@ -7717,6 +7791,7 @@ const setTabs = () => [
   ...(S.status.user?.is_admin ? [["ai", "AI Models & Keys", "bolt", "Gemini vault, model tiers & fallback routing"]] : []),
   ["captions", "Captions & Profiles", "pencil", "Creator attribution profiles and custom instructions"],
   ["perf", "Rendering & Performance", "bolt", "GPU acceleration, modes & live hardware stats"],
+  ["diagnostics", "Diagnostics & Health", "shield", "Backend, FFmpeg, GPU, Whisper, Gemini & error log"],
   ["transcribe", "Transcription", "chat", "Whisper engine, model size, VAD & custom dictionary"],
   ...(S.status.accounts === false ? [] : [["profile", "Profile", "user", "Your name, email and how you sign in"],
                                           ["security", "Security", "lock", "Password and signing out"]]),
@@ -7811,6 +7886,33 @@ async function drawSettings(bodyOnly, perfRefresh) {
           if (S.view === "settings" && S.stab === "perf" && !document.hidden && $("#perfgrid")) drawSettings(true, true);
         }, 2500);
       }
+      return;
+    }
+    if (tab === "diagnostics") {
+      const diag = await api("/api/diagnostics");
+      const comps = diag.components || {};
+      const errs = diag.recent_errors || [];
+      const pillCls = st => st === "healthy" ? "ok" : st === "degraded" ? "brand" : "bad";
+      const rows = Object.entries(comps).map(([k, v]) => {
+        const st = v?.status || "unavailable";
+        const meta = v?.detail || v?.encoder || v?.engine || (v?.latency_ms != null ? `${v.latency_ms}ms · ${v.size_mb} MB` : "") || v?.data_dir || "";
+        return `<div class="perf-card"><h4>${esc(k.replace(/_/g, " "))}</h4>
+          <div class="row" style="justify-content:space-between;align-items:center"><span class="pill ${pillCls(st)}">${esc(st.toUpperCase())}</span><small class="sub">${esc(v?.state || v?.model_size || "")}</small></div>
+          <p class="sub" style="margin-top:8px">${esc(meta || "Operational")}</p>
+        </div>`;
+      }).join("");
+      body.innerHTML = `<section class="set-sec">
+        <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div><h2>Backend Health & Diagnostics</h2><p class="help" style="margin:0">Overall status: <span class="pill ${pillCls(diag.status || "unavailable")}">${esc((diag.status || "unavailable").toUpperCase())}</span> · Updated ${esc(diag.timestamp || "")}</p></div>
+          <button type="button" class="btn sm" onclick="drawSettings(true)">Refresh</button>
+        </div>
+        <div class="perf-grid">${rows}</div>
+        <h3 style="margin:18px 0 8px;font-size:14px">Recent Redacted Backend Errors (${errs.length})</h3>
+        ${errs.length ? `<div style="display:grid;gap:8px">${errs.slice(0, 10).map(e => `<div class="card" style="padding:10px 12px">
+          <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(e.method || "")} ${esc(e.endpoint || "worker")} · ${esc(e.error_type || "Error")}</b><small class="sub">${esc(e.timestamp || "")}</small></div>
+          <p class="sub" style="margin:4px 0 0">${esc(e.message || "")}${e.job_id ? ` (Job: ${esc(e.job_id)})` : ""}</p>
+        </div>`).join("")}</div>` : `<p class="sub">No recent backend errors recorded.</p>`}
+      </section>`;
       return;
     }
     if (tab === "transcribe") {
@@ -8815,7 +8917,9 @@ async function tick() {
     if (S.view === "sources") { await loadSources(); }
     if (creatorId() && !creator()) return go("overview");
     render();
-  } catch {}
+  } catch (err) {
+    setConnState(false, err?.message || "Sync failed");
+  }
 }
 // Back on the tab (or window): ask straight away instead of waiting out the slow background timer, and put a
 // live player that fell behind while hidden back at the live edge.
@@ -10057,20 +10161,6 @@ document.addEventListener("click", async e => {
         toast(on ? "Re-rendering clip WITH captions." : "Re-rendering clip WITHOUT captions.", "ok");
         await tick(); return drawClipDlg(true);
       } finally { b.disabled = false; }
-    }
-    if (a === "cdaisfx") {
-      b.disabled = true;
-      const old = b.innerHTML;
-      b.textContent = "Placing SFX…";
-      try {
-        const res = await send(`/api/jobs/${D.jid}/clips/${D.cid}/ai-sfx`, {});
-        const summary = (res.events || []).map(e => `${e.kind} @ ${Number(e.time).toFixed(1)}s`).join(", ");
-        toast(summary ? `AI placed SFX: ${summary}. Re-rendering…` : "Re-rendering with AI SFX…", "ok");
-        await tick(); return drawClipDlg(true);
-      } catch (err) {
-        toast(err.message || "Could not apply AI SFX", "bad");
-      } finally { b.disabled = false; b.innerHTML = old; }
-      return;
     }
     if (a === "cdview") return cdView(d.k);
     if (a === "cdset") return cdEdit(d.f, d.v);

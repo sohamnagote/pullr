@@ -14,12 +14,15 @@ param(
 $ErrorActionPreference = "Continue"
 $PidFile = Join-Path $DataRoot "pullr.pid"
 $LockFile = Join-Path $DataRoot "pullr.lock.json"
+$StopFlagFile = Join-Path $DataRoot "pullr.stopping"
+Set-Content -Path $StopFlagFile -Value "stopping" -Encoding Ascii -ErrorAction SilentlyContinue
 
 function Log-Stop([string]$msg) {
     if (-not $Silent) { Write-Host "[PULLR Stop] $msg" -ForegroundColor Cyan }
 }
 
 $targetPid = $null
+$targetCmdPid = $null
 $targetPort = 8765
 $controlToken = ""
 
@@ -27,6 +30,7 @@ if (Test-Path $LockFile) {
     try {
         $lock = Get-Content $LockFile -Raw | ConvertFrom-Json
         if ($lock.pid) { $targetPid = [int]$lock.pid }
+        if ($lock.cmd_pid) { $targetCmdPid = [int]$lock.cmd_pid }
         if ($lock.port) { $targetPort = [int]$lock.port }
         if ($lock.token) { $controlToken = [string]$lock.token }
     } catch {}
@@ -63,6 +67,14 @@ if ($targetPid) {
             Log-Stop "Terminating remaining PULLR-owned process PID $targetPid..."
             Stop-Process -Id $targetPid -Force -ErrorAction SilentlyContinue
         }
+    }
+}
+
+if ($targetCmdPid) {
+    $cmdStill = Get-Process -Id $targetCmdPid -ErrorAction SilentlyContinue
+    if ($cmdStill -and $cmdStill.ProcessName.ToLowerInvariant() -eq "cmd") {
+        Log-Stop "Closing PULLR-owned CMD wrapper PID $targetCmdPid..."
+        Stop-Process -Id $targetCmdPid -Force -ErrorAction SilentlyContinue
     }
 }
 

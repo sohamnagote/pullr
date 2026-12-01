@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace PullrDesktop
 {
@@ -22,6 +23,7 @@ namespace PullrDesktop
         private static string _logDir;
         private static string _pidFile;
         private static string _lockFile;
+        private static string _stopFlagFile;
         private static string _envFile;
         private static string _storageFile;
         private static string _browserProfileDir;
@@ -29,12 +31,22 @@ namespace PullrDesktop
         private static string _backendLog;
         private static string _backendErrLog;
 
-        private static Process _backendProc;
+        private static Process _backendProc; // cmd.exe wrapper in windowed mode, or python.exe in --headless
+        private static int _backendPyPid = 0;
+        private static int _cmdPid = 0;
         private static Process _browserProc;
         private static NotifyIcon _trayIcon;
         private static int _activePort = 8765;
         private static string _controlToken = "";
+        private static string _backendState = "Starting";
+        private static int _restartCount = 0;
+        private static DateTime _lastRestartWindow = DateTime.UtcNow;
+        private static int _consecutiveHealthFailures = 0;
         private static volatile bool _shuttingDown = false;
+        private static bool _headless = false;
+        private static string _pythonExe = "";
+        private static string _sitePackages = "";
+        private static string _ffmpegDir = "";
         private static readonly object _logLock = new object();
 
         [DllImport("user32.dll")]
@@ -66,6 +78,7 @@ namespace PullrDesktop
                     if (int.TryParse(args[++i], out p) && p > 1024 && p < 65535) requestedPort = p;
                 }
             }
+            _headless = headless;
 
             string envPort = Environment.GetEnvironmentVariable("PULLR_PORT") ?? Environment.GetEnvironmentVariable("PEAKCUT_PORT");
             if (!string.IsNullOrEmpty(envPort))
@@ -84,6 +97,7 @@ namespace PullrDesktop
                 return HandleQuitCommand();
             }
 
+            SetState("Starting", 0);
             Log("INFO", "==================================================");
             Log("INFO", "PULLR Desktop Launcher starting (InstallDir=" + _installDir + ")");
 
@@ -98,10 +112,33 @@ namespace PullrDesktop
                 {
                     if (!FocusExistingWindow())
                     {
-                        LaunchAppWindow("http://127.0.0.1:" + existingPort + "/app/videos");
+                        string err;
+                        if (!LaunchBraveWindow("http://127.0.0.1:" + existingPort + "/app/videos", out err))
+                        {
+                            MessageBox.Show(err, "Brave Browser Required", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                            return 1;
+                        }
                     }
                 }
                 return 0;
+            }
+
+            // Require Brave BEFORE spinning up backend in normal desktop mode
+            if (!headless)
+            {
+                string braveCheck = FindBraveExecutable();
+                if (string.IsNullOrEmpty(braveCheck))
+                {
+                    string msg = "Brave Browser is required to open PULLR.\n\n" +
+                                 "Brave was not found in standard Windows locations or Windows Registry.\n" +
+                                 "Install Brave from https://brave.com or set the PULLR_BRAVE_PATH environment variable to brave.exe.\n\n" +
+                                 "Microsoft Edge and Internet Explorer are never used as fallbacks.";
+                    SetState("Failed", 0);
+                    Log("ERROR", msg.Replace("\n", " "));
+                    MessageBox.Show(msg, "Brave Browser Required", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return 1;
+                }
+                Log("INFO", "Verified Brave browser: " + braveCheck);
             }
 
             CleanStaleLockAndPid();
@@ -111,42 +148,40 @@ namespace PullrDesktop
             {
                 if (!createdNew)
                 {
-                    // Another launcher instance is currently starting up; wait briefly and attach
-                    for (int w = 0; w < 20; w++)
+                    for (int w = 0; w < 25; w++)
                     {
                         Thread.Sleep(400);
                         if (TryGetRunningPullr(out existingPort, out existingPid, out existingToken))
                         {
                             if (!headless && !FocusExistingWindow())
-                                LaunchAppWindow("http://127.0.0.1:" + existingPort + "/app/videos");
+                            {
+                                string err;
+                                LaunchBraveWindow("http://127.0.0.1:" + existingPort + "/app/videos", out err);
+                            }
                             return 0;
                         }
                     }
                 }
 
-                string pythonExe;
-                string sitePackages;
-                if (!FindPythonRuntime(out pythonExe, out sitePackages))
+                if (!FindPythonRuntime(headless, out _pythonExe, out _sitePackages))
                 {
+                    SetState("Failed", 0);
                     string msg = "PULLR Python runtime could not be found in:\n" + _installDir + "\n\nPlease reinstall PULLR using Install-PULLR.ps1 or PULLR-Setup.exe.";
                     Log("ERROR", msg.Replace("\n", " "));
                     if (!headless) MessageBox.Show(msg, "PULLR Startup Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return 1;
                 }
 
-                string ffmpegDir = FindFfmpegDir();
-                if (string.IsNullOrEmpty(ffmpegDir))
-                {
+                _ffmpegDir = FindFfmpegDir();
+                if (string.IsNullOrEmpty(_ffmpegDir))
                     Log("WARN", "FFmpeg executable was not found during preflight. Video rendering will require FFmpeg.");
-                }
                 else
-                {
-                    Log("INFO", "Using FFmpeg from: " + ffmpegDir);
-                }
+                    Log("INFO", "Using FFmpeg from: " + _ffmpegDir);
 
                 int port;
                 if (!SelectAvailablePort(requestedPort, strictPort, out port))
                 {
+                    SetState("Failed", 0);
                     string msg = "Port " + requestedPort + " is already in use by another application, and no free local port was available.\n\nClose the conflicting program or set PULLR_PORT to a free port.";
                     Log("ERROR", msg.Replace("\n", " "));
                     if (!headless) MessageBox.Show(msg, "PULLR Port Conflict", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -155,8 +190,10 @@ namespace PullrDesktop
                 _activePort = port;
                 _controlToken = Guid.NewGuid().ToString("N");
 
-                if (!StartBackend(pythonExe, sitePackages, ffmpegDir, port, _controlToken))
+                SetState("Initializing", port);
+                if (!StartBackend(_pythonExe, _sitePackages, _ffmpegDir, port, _controlToken, headless))
                 {
+                    SetState("Failed", port);
                     string errTail = ReadLogTail(_backendErrLog, 18);
                     string msg = "PULLR backend failed to start on 127.0.0.1:" + port + ".\n\nCheck logs at:\n" + _backendErrLog +
                                  (string.IsNullOrEmpty(errTail) ? "" : "\n\nDetails:\n" + errTail);
@@ -166,61 +203,115 @@ namespace PullrDesktop
                     return 1;
                 }
 
-                WriteLockAndPid(_backendProc.Id, port, _controlToken);
-                Log("INFO", "Backend ready on http://127.0.0.1:" + port + " (PID=" + _backendProc.Id + ")");
+                SetState("Ready", port);
+                WriteLockAndPid(_backendPyPid > 0 ? _backendPyPid : _backendProc.Id, _cmdPid, port, _controlToken, _backendState);
+                Log("INFO", "Backend ready on http://127.0.0.1:" + port + " (PythonPID=" + _backendPyPid + ", WrapperPID=" + _backendProc.Id + ")");
 
                 SetupTrayIcon();
 
                 if (!headless)
                 {
                     string appUrl = "http://127.0.0.1:" + port + "/app/videos";
-                    if (!LaunchAppWindow(appUrl))
+                    string braveErr;
+                    if (!LaunchBraveWindow(appUrl, out braveErr))
                     {
-                        Log("WARN", "Dedicated Chromium/Edge app window unavailable; opening default browser.");
-                        Process.Start(new ProcessStartInfo(appUrl) { UseShellExecute = true });
+                        SetState("Failed", port);
+                        Log("ERROR", "Failed to open Brave browser: " + braveErr);
+                        MessageBox.Show(braveErr, "Brave Browser Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        ShutdownGracefully();
+                        return 1;
                     }
-                    else
-                    {
-                        Log("INFO", "Frontend loaded in dedicated PULLR window.");
-                    }
+                    Log("INFO", "Frontend opened in Brave application window.");
                 }
+                SetState("Running", port);
+                WriteLockAndPid(_backendPyPid > 0 ? _backendPyPid : _backendProc.Id, _cmdPid, port, _controlToken, _backendState);
             }
 
-            // Run message loop for tray icon & window lifecycle monitoring
+            // Lifecycle monitor: backend health, crash auto-restart, and Brave window close
+            int tickCount = 0;
             var timer = new System.Windows.Forms.Timer { Interval = 1000 };
             timer.Tick += (s, e) =>
             {
                 if (_shuttingDown) return;
+                tickCount++;
 
-                if (_backendProc != null && _backendProc.HasExited)
+                bool pyDead = _backendPyPid > 0 && !IsProcessAlive(_backendPyPid);
+                bool wrapDead = _backendProc != null && _backendProc.HasExited;
+
+                if (wrapDead || pyDead)
                 {
-                    int code = _backendProc.ExitCode;
+                    if (File.Exists(_stopFlagFile))
+                    {
+                        _shuttingDown = true;
+                        timer.Stop();
+                        CleanupFiles();
+                        if (_trayIcon != null) _trayIcon.Visible = false;
+                        Log("INFO", "Backend exited cleanly via intentional stop.");
+                        Application.Exit();
+                        return;
+                    }
+                    int code = wrapDead ? _backendProc.ExitCode : -1;
+                    Log("ERROR", "PULLR backend exited unexpectedly (code=" + code + ").");
+                    if (TryRecoverBackend()) return;
+
                     _shuttingDown = true;
+                    SetState("Failed", _activePort);
                     timer.Stop();
                     CleanupFiles();
                     if (_trayIcon != null) _trayIcon.Visible = false;
-                    if (code != 0 && code != 15 && code != -1073741510)
+                    if (!_headless && code != 0 && code != 15 && code != -1073741510)
                     {
-                        Log("ERROR", "Backend process exited unexpectedly with code " + code);
-                        if (!headless)
-                        {
-                            MessageBox.Show("PULLR backend stopped unexpectedly (exit code " + code + "). Check logs at:\n" + _backendErrLog,
-                                "PULLR Stopped", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        }
-                    }
-                    else
-                    {
-                        Log("INFO", "Backend process exited cleanly (code " + code + ").");
+                        MessageBox.Show("PULLR backend stopped unexpectedly (exit code " + code + "). Check logs at:\n" + _backendErrLog,
+                            "PULLR Stopped", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     }
                     Application.Exit();
                     return;
                 }
 
-                if (!headless && _browserProc != null && _browserProc.HasExited)
+                // Periodic /healthz check every 4 seconds
+                if (tickCount % 4 == 0)
                 {
-                    Log("INFO", "PULLR application window closed by user.");
-                    timer.Stop();
-                    ShutdownAndExit();
+                    int polledPid;
+                    if (CheckHealth(_activePort, out polledPid))
+                    {
+                        if (polledPid > 0) _backendPyPid = polledPid;
+                        if (_consecutiveHealthFailures > 0 || _backendState != "Running")
+                        {
+                            _consecutiveHealthFailures = 0;
+                            SetState("Running", _activePort);
+                            WriteLockAndPid(_backendPyPid > 0 ? _backendPyPid : (_backendProc != null ? _backendProc.Id : 0), _cmdPid, _activePort, _controlToken, _backendState);
+                        }
+                    }
+                    else
+                    {
+                        _consecutiveHealthFailures++;
+                        if (_consecutiveHealthFailures >= 2 && _backendState == "Running")
+                        {
+                            SetState("Degraded", _activePort);
+                            Log("WARN", "Backend health check degraded (consecutive failures=" + _consecutiveHealthFailures + ").");
+                        }
+                        if (_consecutiveHealthFailures >= 5)
+                        {
+                            Log("ERROR", "Backend unresponsive for 20s; attempting controlled restart.");
+                            if (!TryRecoverBackend())
+                            {
+                                SetState("Failed", _activePort);
+                                ShutdownAndExit();
+                                return;
+                            }
+                        }
+                    }
+                }
+
+                if (!_headless && _browserProc != null && _browserProc.HasExited)
+                {
+                    // Brave app process exited: make sure no PULLR Brave window remains before stopping backend
+                    if (!IsPullrBraveWindowOpen())
+                    {
+                        Log("INFO", "PULLR Brave window closed by user.");
+                        timer.Stop();
+                        ShutdownAndExit();
+                    }
                 }
             };
             timer.Start();
@@ -229,14 +320,53 @@ namespace PullrDesktop
             return 0;
         }
 
+        private static bool TryRecoverBackend()
+        {
+            if (_shuttingDown) return false;
+            if ((DateTime.UtcNow - _lastRestartWindow).TotalMinutes > 5)
+            {
+                _restartCount = 0;
+                _lastRestartWindow = DateTime.UtcNow;
+            }
+            if (_restartCount >= 3)
+            {
+                Log("ERROR", "Maximum auto-restart attempts (3 in 5 min) reached.");
+                return false;
+            }
+            _restartCount++;
+            SetState("Restarting", _activePort);
+            Log("WARN", "Attempting safe backend recovery restart #" + _restartCount + " on port " + _activePort + "...");
+
+            KillOwnedBackendProcesses();
+            Thread.Sleep(500);
+
+            if (!StartBackend(_pythonExe, _sitePackages, _ffmpegDir, _activePort, _controlToken, _headless))
+            {
+                Log("ERROR", "Backend recovery restart #" + _restartCount + " failed.");
+                return false;
+            }
+            _consecutiveHealthFailures = 0;
+            SetState("Running", _activePort);
+            WriteLockAndPid(_backendPyPid > 0 ? _backendPyPid : _backendProc.Id, _cmdPid, _activePort, _controlToken, _backendState);
+            Log("INFO", "Backend recovered cleanly (PythonPID=" + _backendPyPid + ").");
+            return true;
+        }
+
+        private static void SetState(string state, int port)
+        {
+            _backendState = state;
+            if (_trayIcon != null)
+            {
+                try { _trayIcon.Text = "PULLR Studio (" + state + (port > 0 ? " · :" + port : "") + ")"; }
+                catch { }
+            }
+        }
+
         private static void ResolvePaths()
         {
             _installDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
             string appCandidate = Path.Combine(_installDir, "application");
-            if (Directory.Exists(Path.Combine(appCandidate, "studio")))
-                _appRoot = appCandidate;
-            else
-                _appRoot = _installDir;
+            _appRoot = Directory.Exists(Path.Combine(appCandidate, "studio")) ? appCandidate : _installDir;
 
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             _dataRoot = Path.Combine(localAppData, "PULLR");
@@ -244,6 +374,7 @@ namespace PullrDesktop
             _logDir = Path.Combine(_dataRoot, "logs");
             _pidFile = Path.Combine(_dataRoot, "pullr.pid");
             _lockFile = Path.Combine(_dataRoot, "pullr.lock.json");
+            _stopFlagFile = Path.Combine(_dataRoot, "pullr.stopping");
             _envFile = Path.Combine(_dataRoot, ".env");
             _storageFile = Path.Combine(_dataRoot, "storage.json");
             _browserProfileDir = Path.Combine(_dataRoot, "browser-profile");
@@ -265,20 +396,27 @@ namespace PullrDesktop
             catch { }
         }
 
-        private static bool FindPythonRuntime(out string pythonExe, out string sitePackages)
+        private static bool FindPythonRuntime(bool preferWindowless, out string pythonExe, out string sitePackages)
         {
             pythonExe = null;
             sitePackages = "";
 
-            string[] candidates = new string[]
-            {
-                Path.Combine(_installDir, @"runtime\python\pythonw.exe"),
-                Path.Combine(_installDir, @"runtime\python\python.exe"),
-                Path.Combine(_installDir, @".venv\Scripts\pythonw.exe"),
-                Path.Combine(_installDir, @".venv\Scripts\python.exe"),
-                Path.Combine(_appRoot, @".venv\Scripts\pythonw.exe"),
-                Path.Combine(_appRoot, @".venv\Scripts\python.exe"),
-            };
+            string[] candidates = preferWindowless
+                ? new[]
+                {
+                    Path.Combine(_installDir, @"runtime\python\pythonw.exe"),
+                    Path.Combine(_installDir, @"runtime\python\python.exe"),
+                    Path.Combine(_installDir, @".venv\Scripts\pythonw.exe"),
+                    Path.Combine(_installDir, @".venv\Scripts\python.exe"),
+                    Path.Combine(_appRoot, @".venv\Scripts\pythonw.exe"),
+                    Path.Combine(_appRoot, @".venv\Scripts\python.exe"),
+                }
+                : new[]
+                {
+                    Path.Combine(_installDir, @"runtime\python\python.exe"),
+                    Path.Combine(_installDir, @".venv\Scripts\python.exe"),
+                    Path.Combine(_appRoot, @".venv\Scripts\python.exe"),
+                };
 
             foreach (string c in candidates)
             {
@@ -339,6 +477,75 @@ namespace PullrDesktop
             return "";
         }
 
+        private static string FindBraveExecutable()
+        {
+            string envBrave = Environment.GetEnvironmentVariable("PULLR_BRAVE_PATH");
+            if (!string.IsNullOrWhiteSpace(envBrave) && File.Exists(envBrave.Trim().Trim('"')))
+                return envBrave.Trim().Trim('"');
+
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+
+            string[] stdPaths = new string[]
+            {
+                Path.Combine(localAppData, @"BraveSoftware\Brave-Browser\Application\brave.exe"),
+                Path.Combine(pf, @"BraveSoftware\Brave-Browser\Application\brave.exe"),
+                Path.Combine(pf86, @"BraveSoftware\Brave-Browser\Application\brave.exe"),
+                Path.Combine(localAppData, @"BraveSoftware\Brave-Browser-Beta\Application\brave.exe"),
+                Path.Combine(pf, @"BraveSoftware\Brave-Browser-Beta\Application\brave.exe"),
+            };
+            foreach (string p in stdPaths)
+            {
+                if (!string.IsNullOrEmpty(p) && File.Exists(p)) return p;
+            }
+
+            string[] regKeys = new string[]
+            {
+                @"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\brave.exe",
+                @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\brave.exe",
+                @"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\brave.exe",
+                @"HKEY_CURRENT_USER\SOFTWARE\Clients\StartMenuInternet\Brave\shell\open\command",
+                @"HKEY_LOCAL_MACHINE\SOFTWARE\Clients\StartMenuInternet\Brave\shell\open\command",
+            };
+            foreach (string rk in regKeys)
+            {
+                try
+                {
+                    object val = Registry.GetValue(rk, "", null);
+                    if (val != null)
+                    {
+                        string raw = val.ToString().Trim();
+                        string exe = raw;
+                        if (raw.StartsWith("\""))
+                        {
+                            int endQ = raw.IndexOf('"', 1);
+                            if (endQ > 1) exe = raw.Substring(1, endQ - 1);
+                        }
+                        else if (raw.IndexOf("brave.exe", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            int idx = raw.IndexOf("brave.exe", StringComparison.OrdinalIgnoreCase);
+                            exe = raw.Substring(0, idx + 9).Trim('"');
+                        }
+                        if (!string.IsNullOrEmpty(exe) && File.Exists(exe)) return exe;
+                    }
+                }
+                catch { }
+            }
+
+            string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+            foreach (string seg in pathEnv.Split(';'))
+            {
+                string d = seg.Trim();
+                if (!string.IsNullOrEmpty(d))
+                {
+                    string c = Path.Combine(d, "brave.exe");
+                    if (File.Exists(c)) return c;
+                }
+            }
+            return "";
+        }
+
         private static bool IsPortFree(int port)
         {
             TcpListener listener = null;
@@ -390,6 +597,19 @@ namespace PullrDesktop
             return false;
         }
 
+        private static bool IsProcessAlive(int pid)
+        {
+            if (pid <= 0) return false;
+            try
+            {
+                return !Process.GetProcessById(pid).HasExited;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static bool TryGetRunningPullr(out int port, out int pid, out string token)
         {
             port = 8765;
@@ -411,24 +631,20 @@ namespace PullrDesktop
                 catch { }
             }
 
-            if (pid > 0)
-            {
-                try
-                {
-                    Process p = Process.GetProcessById(pid);
-                    if (p.HasExited) return false;
-                }
-                catch
-                {
-                    return false;
-                }
-            }
+            if (pid > 0 && !IsProcessAlive(pid)) return false;
 
-            return CheckHealth(port);
+            int healthPid;
+            if (CheckHealth(port, out healthPid))
+            {
+                if (healthPid > 0) pid = healthPid;
+                return true;
+            }
+            return false;
         }
 
-        private static bool CheckHealth(int port)
+        private static bool CheckHealth(int port, out int pid)
         {
+            pid = 0;
             try
             {
                 var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/healthz");
@@ -439,6 +655,8 @@ namespace PullrDesktop
                 using (var sr = new StreamReader(resp.GetResponseStream()))
                 {
                     string body = sr.ReadToEnd();
+                    Match pm = Regex.Match(body, @"""pid""\s*:\s*(\d+)");
+                    if (pm.Success) int.TryParse(pm.Groups[1].Value, out pid);
                     return resp.StatusCode == HttpStatusCode.OK && body.Contains("\"ok\"") && body.Contains("pullr");
                 }
             }
@@ -448,20 +666,41 @@ namespace PullrDesktop
             }
         }
 
-        private static bool StartBackend(string pythonExe, string sitePackages, string ffmpegDir, int port, string controlToken)
+        private static bool StartBackend(string pythonExe, string sitePackages, string ffmpegDir, int port, string controlToken, bool headless)
         {
-            var psi = new ProcessStartInfo
+            _backendPyPid = 0;
+            _cmdPid = 0;
+
+            ProcessStartInfo psi;
+            if (headless)
             {
-                FileName = pythonExe,
-                Arguments = "-m studio.server",
-                WorkingDirectory = _appRoot,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-            };
+                psi = new ProcessStartInfo
+                {
+                    FileName = pythonExe,
+                    Arguments = "-m studio.server",
+                    WorkingDirectory = _appRoot,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    StandardOutputEncoding = Encoding.UTF8,
+                    StandardErrorEncoding = Encoding.UTF8,
+                };
+            }
+            else
+            {
+                // Original PeakCut-style independent Windows CMD process displaying live backend startup and runtime logs
+                string cmdArgs = "/d /c \"title PULLR Backend Console (127.0.0.1:" + port + ") && \"" + pythonExe + "\" -m studio.server\"";
+                psi = new ProcessStartInfo
+                {
+                    FileName = Environment.GetEnvironmentVariable("COMSPEC") ?? "cmd.exe",
+                    Arguments = cmdArgs,
+                    WorkingDirectory = _appRoot,
+                    UseShellExecute = false,
+                    CreateNoWindow = false,
+                    WindowStyle = ProcessWindowStyle.Normal,
+                };
+            }
 
             string pyPath = string.IsNullOrEmpty(sitePackages) ? _appRoot : (sitePackages + ";" + _appRoot);
             psi.EnvironmentVariables["PYTHONPATH"] = pyPath;
@@ -473,6 +712,7 @@ namespace PullrDesktop
             psi.EnvironmentVariables["PULLR_STORAGE_FILE"] = _storageFile;
             psi.EnvironmentVariables["PULLR_ENV_FILE"] = _envFile;
             psi.EnvironmentVariables["PULLR_CONTROL_TOKEN"] = controlToken;
+            psi.EnvironmentVariables["PULLR_CONSOLE_TEE"] = "1";
             psi.EnvironmentVariables["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1";
 
             if (!File.Exists(_storageFile))
@@ -489,29 +729,42 @@ namespace PullrDesktop
             }
 
             _backendProc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            _backendProc.OutputDataReceived += (s, e) =>
+            if (headless)
             {
-                if (!string.IsNullOrEmpty(e.Data)) AppendBackendLog(_backendLog, e.Data);
-            };
-            _backendProc.ErrorDataReceived += (s, e) =>
-            {
-                if (!string.IsNullOrEmpty(e.Data)) AppendBackendLog(_backendErrLog, e.Data);
-            };
+                _backendProc.OutputDataReceived += (s, e) =>
+                {
+                    if (!string.IsNullOrEmpty(e.Data)) AppendBackendLog(_backendLog, e.Data);
+                };
+                _backendProc.ErrorDataReceived += (s, e) =>
+                {
+                    if (!string.IsNullOrEmpty(e.Data)) AppendBackendLog(_backendErrLog, e.Data);
+                };
+            }
 
-            Log("INFO", "Launching backend process: " + pythonExe + " -m studio.server on 127.0.0.1:" + port);
+            Log("INFO", "Launching backend (" + (headless ? "headless" : "CMD console") + "): " + pythonExe + " -m studio.server on 127.0.0.1:" + port);
             if (!_backendProc.Start()) return false;
-            _backendProc.BeginOutputReadLine();
-            _backendProc.BeginErrorReadLine();
 
-            for (int i = 0; i < 100; i++)
+            if (headless)
+            {
+                _backendProc.BeginOutputReadLine();
+                _backendProc.BeginErrorReadLine();
+            }
+            else
+            {
+                _cmdPid = _backendProc.Id;
+            }
+
+            for (int i = 0; i < 120; i++)
             {
                 if (_backendProc.HasExited)
                 {
                     Log("ERROR", "Backend process exited during startup with code " + _backendProc.ExitCode);
                     return false;
                 }
-                if (CheckHealth(port))
+                int healthPid;
+                if (CheckHealth(port, out healthPid))
                 {
+                    _backendPyPid = healthPid > 0 ? healthPid : _backendProc.Id;
                     return true;
                 }
                 Thread.Sleep(350);
@@ -533,51 +786,60 @@ namespace PullrDesktop
             catch { }
         }
 
-        private static bool LaunchAppWindow(string url)
+        private static bool LaunchBraveWindow(string url, out string err)
         {
-            string browser = FindAppBrowser();
-            if (string.IsNullOrEmpty(browser)) return false;
+            err = "";
+            string brave = FindBraveExecutable();
+            if (string.IsNullOrEmpty(brave))
+            {
+                err = "Brave Browser is required to open PULLR.\n\n" +
+                      "Install Brave from https://brave.com or set PULLR_BRAVE_PATH to brave.exe.\n" +
+                      "Microsoft Edge and Internet Explorer fallbacks are disabled.";
+                return false;
+            }
 
             Directory.CreateDirectory(_browserProfileDir);
             string args = "--app=\"" + url + "\" --user-data-dir=\"" + _browserProfileDir + "\" --window-size=1440,920 --no-first-run --no-default-browser-check --class=PULLR";
 
             var psi = new ProcessStartInfo
             {
-                FileName = browser,
+                FileName = brave,
                 Arguments = args,
                 UseShellExecute = false,
                 CreateNoWindow = false,
             };
 
             _browserProc = Process.Start(psi);
-            return _browserProc != null;
+            if (_browserProc == null)
+            {
+                err = "Brave failed to start from: " + brave;
+                return false;
+            }
+            return true;
         }
 
-        private static string FindAppBrowser()
+        private static bool IsPullrBraveWindowOpen()
         {
-            string[] candidates = new string[]
+            try
             {
-                @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-                @"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-                @"C:\Program Files\Google\Chrome\Application\chrome.exe",
-                @"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Google\Chrome\Application\chrome.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"BraveSoftware\Brave-Browser\Application\brave.exe"),
-                @"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
-            };
-
-            foreach (string c in candidates)
-            {
-                if (File.Exists(c)) return c;
+                foreach (Process p in Process.GetProcessesByName("brave"))
+                {
+                    if (p.MainWindowHandle != IntPtr.Zero && !string.IsNullOrEmpty(p.MainWindowTitle))
+                    {
+                        if (p.MainWindowTitle.IndexOf("PULLR", StringComparison.OrdinalIgnoreCase) >= 0)
+                            return true;
+                    }
+                }
             }
-            return "";
+            catch { }
+            return false;
         }
 
         private static bool FocusExistingWindow()
         {
             try
             {
-                foreach (Process p in Process.GetProcesses())
+                foreach (Process p in Process.GetProcessesByName("brave"))
                 {
                     if (p.MainWindowHandle != IntPtr.Zero && !string.IsNullOrEmpty(p.MainWindowTitle))
                     {
@@ -602,10 +864,14 @@ namespace PullrDesktop
                 Icon icon = File.Exists(icoPath) ? new Icon(icoPath) : SystemIcons.Application;
 
                 var menu = new ContextMenuStrip();
-                menu.Items.Add("Open PULLR", null, (s, e) =>
+                menu.Items.Add("Open PULLR (Brave)", null, (s, e) =>
                 {
                     if (!FocusExistingWindow())
-                        LaunchAppWindow("http://127.0.0.1:" + _activePort + "/app/videos");
+                    {
+                        string err;
+                        if (!LaunchBraveWindow("http://127.0.0.1:" + _activePort + "/app/videos", out err))
+                            MessageBox.Show(err, "Brave Browser Required", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
                 });
                 menu.Items.Add("Open Data Folder", null, (s, e) =>
                 {
@@ -621,14 +887,17 @@ namespace PullrDesktop
                 _trayIcon = new NotifyIcon
                 {
                     Icon = icon,
-                    Text = "PULLR Studio (127.0.0.1:" + _activePort + ")",
+                    Text = "PULLR Studio (" + _backendState + " · 127.0.0.1:" + _activePort + ")",
                     ContextMenuStrip = menu,
                     Visible = true,
                 };
                 _trayIcon.DoubleClick += (s, e) =>
                 {
                     if (!FocusExistingWindow())
-                        LaunchAppWindow("http://127.0.0.1:" + _activePort + "/app/videos");
+                    {
+                        string err;
+                        LaunchBraveWindow("http://127.0.0.1:" + _activePort + "/app/videos", out err);
+                    }
                 };
             }
             catch (Exception ex)
@@ -641,6 +910,7 @@ namespace PullrDesktop
         {
             if (_shuttingDown) return;
             _shuttingDown = true;
+            SetState("Stopping", _activePort);
             ShutdownGracefully();
             if (_trayIcon != null)
             {
@@ -649,6 +919,40 @@ namespace PullrDesktop
             }
             Log("INFO", "Application closed.");
             Application.Exit();
+        }
+
+        private static void KillOwnedBackendProcesses()
+        {
+            if (_backendPyPid > 0)
+            {
+                try
+                {
+                    var py = Process.GetProcessById(_backendPyPid);
+                    if (!py.HasExited && py.ProcessName.ToLowerInvariant().Contains("python"))
+                        py.Kill();
+                }
+                catch { }
+            }
+            if (_cmdPid > 0)
+            {
+                try
+                {
+                    var cmd = Process.GetProcessById(_cmdPid);
+                    if (!cmd.HasExited && cmd.ProcessName.ToLowerInvariant() == "cmd")
+                        cmd.Kill();
+                }
+                catch { }
+            }
+            if (_backendProc != null && !_backendProc.HasExited)
+            {
+                try
+                {
+                    string pn = _backendProc.ProcessName.ToLowerInvariant();
+                    if (pn.Contains("python") || pn == "cmd")
+                        _backendProc.Kill();
+                }
+                catch { }
+            }
         }
 
         private static void ShutdownGracefully()
@@ -662,19 +966,19 @@ namespace PullrDesktop
             }
             catch { }
 
-            if (_backendProc != null && !_backendProc.HasExited)
+            SendShutdownRequest(_activePort, _controlToken);
+            for (int i = 0; i < 24; i++)
             {
-                SendShutdownRequest(_activePort, _controlToken);
-                for (int i = 0; i < 24; i++)
-                {
-                    if (_backendProc.HasExited) break;
-                    Thread.Sleep(250);
-                }
-                if (!_backendProc.HasExited)
-                {
-                    Log("WARN", "Backend did not exit gracefully in time; terminating owned PID " + _backendProc.Id);
-                    try { _backendProc.Kill(); } catch { }
-                }
+                bool pyAlive = _backendPyPid > 0 && IsProcessAlive(_backendPyPid);
+                bool wrapAlive = _backendProc != null && !_backendProc.HasExited;
+                if (!pyAlive && !wrapAlive) break;
+                Thread.Sleep(250);
+            }
+
+            if ((_backendPyPid > 0 && IsProcessAlive(_backendPyPid)) || (_backendProc != null && !_backendProc.HasExited))
+            {
+                Log("WARN", "Owned backend did not exit gracefully in time; terminating owned PID " + _backendPyPid);
+                KillOwnedBackendProcesses();
             }
 
             CleanupFiles();
@@ -702,8 +1006,21 @@ namespace PullrDesktop
 
         private static int HandleQuitCommand()
         {
+            try { File.WriteAllText(_stopFlagFile, DateTime.UtcNow.ToString("o"), new UTF8Encoding(false)); } catch { }
             int port, pid;
             string token;
+            int cmdPid = 0;
+            if (File.Exists(_lockFile))
+            {
+                try
+                {
+                    string json = File.ReadAllText(_lockFile, Encoding.UTF8);
+                    Match cm = Regex.Match(json, @"""cmd_pid""\s*:\s*(\d+)");
+                    if (cm.Success) int.TryParse(cm.Groups[1].Value, out cmdPid);
+                }
+                catch { }
+            }
+
             if (!TryGetRunningPullr(out port, out pid, out token))
             {
                 CleanStaleLockAndPid();
@@ -713,13 +1030,9 @@ namespace PullrDesktop
             for (int i = 0; i < 24; i++)
             {
                 Thread.Sleep(250);
-                try
-                {
-                    if (pid > 0 && Process.GetProcessById(pid).HasExited) break;
-                }
-                catch { break; }
+                if (pid > 0 && !IsProcessAlive(pid)) break;
             }
-            if (pid > 0)
+            if (pid > 0 && IsProcessAlive(pid))
             {
                 try
                 {
@@ -729,18 +1042,30 @@ namespace PullrDesktop
                 }
                 catch { }
             }
-            CleanupFiles();
+            if (cmdPid > 0 && IsProcessAlive(cmdPid))
+            {
+                try
+                {
+                    var cp = Process.GetProcessById(cmdPid);
+                    if (!cp.HasExited && cp.ProcessName.ToLowerInvariant() == "cmd")
+                        cp.Kill();
+                }
+                catch { }
+            }
+            try { if (File.Exists(_pidFile)) File.Delete(_pidFile); } catch { }
+            try { if (File.Exists(_lockFile)) File.Delete(_lockFile); } catch { }
             Log("INFO", "Application closed via --quit.");
             return 0;
         }
 
-        private static void WriteLockAndPid(int pid, int port, string token)
+        private static void WriteLockAndPid(int pid, int cmdPid, int port, string token, string state)
         {
             try
             {
-                File.WriteAllText(_pidFile, pid.ToString(), Encoding.UTF8);
-                string json = "{\"pid\":" + pid + ",\"port\":" + port + ",\"token\":\"" + token + "\",\"started_at\":\"" + DateTime.UtcNow.ToString("o") + "\"}";
-                File.WriteAllText(_lockFile, json, Encoding.UTF8);
+                var noBom = new UTF8Encoding(false);
+                File.WriteAllText(_pidFile, pid.ToString(), noBom);
+                string json = "{\"pid\":" + pid + ",\"cmd_pid\":" + cmdPid + ",\"port\":" + port + ",\"state\":\"" + state + "\",\"token\":\"" + token + "\",\"started_at\":\"" + DateTime.UtcNow.ToString("o") + "\"}";
+                File.WriteAllText(_lockFile, json, noBom);
             }
             catch { }
         }
@@ -749,20 +1074,13 @@ namespace PullrDesktop
         {
             try
             {
+                if (File.Exists(_stopFlagFile)) File.Delete(_stopFlagFile);
                 if (File.Exists(_pidFile))
                 {
                     string raw = File.ReadAllText(_pidFile, Encoding.UTF8).Trim();
                     int pid;
-                    if (int.TryParse(raw, out pid))
-                    {
-                        bool alive = false;
-                        try { alive = !Process.GetProcessById(pid).HasExited; } catch { alive = false; }
-                        if (!alive) File.Delete(_pidFile);
-                    }
-                    else
-                    {
+                    if (!int.TryParse(raw, out pid) || !IsProcessAlive(pid))
                         File.Delete(_pidFile);
-                    }
                 }
                 if (File.Exists(_lockFile))
                 {
@@ -779,6 +1097,7 @@ namespace PullrDesktop
         {
             try { if (File.Exists(_pidFile)) File.Delete(_pidFile); } catch { }
             try { if (File.Exists(_lockFile)) File.Delete(_lockFile); } catch { }
+            try { if (File.Exists(_stopFlagFile)) File.Delete(_stopFlagFile); } catch { }
         }
 
         private static string ReadLogTail(string path, int lines)

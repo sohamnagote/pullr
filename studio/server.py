@@ -23,7 +23,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from . import admin as admins
-from . import campaigns, compliance, discover, mobile
+from . import campaigns, compliance, diagnostics, discover, mobile
 from . import account, load, updates
 from . import (accounts, ai, alerts, auth, brain, config, creators, ctx, db, jobs, live, media, posting,
                profiles, render, safe, templates, transcribe, usage)
@@ -51,7 +51,25 @@ CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 
        "frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com")
 
 
-BOOT = f"{int(time.time()) % 100000:x}"     # part of every sync token, so pages reload their data after a restart
+@app.exception_handler(Exception)
+async def _unhandled_exception_handler(request: Request, exc: Exception):
+    path = request.url.path if request.url else ""
+    diagnostics.record_error(
+        endpoint=path,
+        method=request.method,
+        err=exc,
+        stage="http_request",
+        context={"query": str(request.url.query or "")[:200] if request.url else ""},
+    )
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": f"Backend error on {request.method} {path}: {type(exc).__name__}",
+            "error_type": type(exc).__name__,
+            "endpoint": path,
+        },
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @app.on_event("startup")
@@ -108,13 +126,16 @@ def _startup():
     def _warm_gpu():
         try:
             from . import engine_transcribe, performance
+            caps = performance.probe_capabilities()
+            print(f"  [PULLR] GPU/CUDA: ready={caps.get('cuda_ready')} | encoder={caps.get('active_video_encoder')} | {caps.get('cuda_reason')}", flush=True)
             cfg = engine_transcribe.get_transcription_settings()
-            if cfg.get("engine", "whisper").lower() == "whisper" and performance.mode() != "battery_saver":
-                if performance.probe_capabilities().get("cuda_ready"):
+            if cfg.get("engine", "whisper").lower() == "whisper" and performance.mode() not in ("battery_saver", "efficiency"):
+                if caps.get("cuda_ready"):
                     engine_transcribe.get_whisper_model(cfg.get("model_size", "base"), cfg.get("compute_type", "int8"))
-        except Exception:
-            pass
+        except Exception as e:
+            diagnostics.record_error(endpoint="startup", method="INTERNAL", err=e, stage="gpu_warmup")
     threading.Thread(target=_warm_gpu, daemon=True, name="gpu_warmup").start()
+    print(f"  [PULLR] Backend initialized | Data: {config.DATA_DIR} | Ready on {config.PUBLIC_URL}", flush=True)
 
 
 # ================================================================ the gate: who is asking, and are they allowed
@@ -600,10 +621,20 @@ def healthz(request: Request):
     # the job files in another process can't tell: it reads every live recording as already paused.
     if request.client and request.client.host in ("127.0.0.1", "::1") and not request.headers.get("x-forwarded-for"):
         busy = [j for j in jobs.all_jobs() if j["status"] in ("queued", "running")]
-        return {"ok": True, "app": "pullr", "pid": os.getpid(), "port": config.PORT,
+        return {"ok": True, "app": "pullr", "state": "Running", "pid": os.getpid(), "port": config.PORT,
                 "live": len(live.active()), "videos": len(busy),
                 "clips_waiting": sum(1 for j in jobs.all_jobs() for k in j.get("clips", []) if k.get("status") in ("queued", "rendering"))}
-    return {"ok": True, "app": "pullr"}
+    return {"ok": True, "app": "pullr", "state": "Running"}
+
+
+@app.get("/api/diagnostics")
+def api_diagnostics():
+    return diagnostics.report()
+
+
+@app.get("/api/diagnostics/errors")
+def api_diagnostics_errors(limit: int = 25):
+    return {"errors": diagnostics.recent_errors(limit)}
 
 
 @app.post("/api/app/shutdown")
@@ -1300,14 +1331,14 @@ def upload_cancel(upid: str):
 
 @app.post("/api/jobs/{jid}/cancel")
 def cancel_job(jid: str):
-    job = jobs.get(jid)
-    if not job:
-        raise HTTPException(404, "No such video")
-    try:
+    job = _job_or_404(jid)
+    if job["status"] in ("queued", "running"):
         jobs.cancel(jid)
-        return jobs.public(jobs.get(jid) or job)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
+        return {"ok": True, "status": "cancelled", "job": jobs.public(jobs.get(jid) or job)}
+    if job["status"] == "live" or jid in live.SESSIONS:
+        live.stop_session(jid)
+        return {"ok": True, "status": "stopped", "job": jobs.public(jobs.get(jid) or job)}
+    return {"ok": True, "status": job["status"], "job": jobs.public(job)}
 
 
 @app.post("/api/jobs/{jid}/clip-anyway")
@@ -1385,18 +1416,6 @@ def clip_write(jid: str, cid: str):
         raise HTTPException(400, str(e))
     except RuntimeError as e:
         raise HTTPException(503, str(e))
-
-
-@app.post("/api/jobs/{jid}/cancel")
-def cancel_job(jid: str):
-    job = _job_or_404(jid)
-    if job["status"] in ("queued", "running"):
-        jobs.cancel(jid)
-        return {"ok": True, "status": "cancelled"}
-    if job["status"] == "live" or jid in live.SESSIONS:
-        live.stop_session(jid)
-        return {"ok": True, "status": "stopped"}
-    return {"ok": True, "status": job["status"]}
 
 
 @app.post("/api/jobs/{jid}/retry")
@@ -1530,6 +1549,15 @@ def delete_my_account(request: Request, body: dict = Body(...)):
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(auth.cookie_args("x")["key"], path="/")
     return resp
+
+
+@app.get("/api/jobs/{jid}/thumb")
+def api_job_thumb(jid: str):
+    job = _job_or_404(jid)
+    f = Path(job["dir"]) / "clips" / "thumb.jpg"
+    if not f.is_file():
+        raise HTTPException(404)
+    return FileResponse(f, headers={"Cache-Control": "private, max-age=300"})
 
 
 @app.get("/media/{jid}/{name}")
@@ -3712,10 +3740,56 @@ def _wait_for_port(seconds: int = 40):
             s.close()
 
 
+def _enable_console_file_tee():
+    """Mirror stdout/stderr to backend.log & backend_error.log while keeping the CMD window readable."""
+    import sys
+    log_dir = diagnostics.log_dir()
+    class _Tee:
+        def __init__(self, stream, path):
+            self.stream = stream
+            self.path = path
+            self._lock = threading.Lock()
+        def write(self, data):
+            if not data:
+                return 0
+            try:
+                if self.stream:
+                    self.stream.write(data)
+            except Exception:
+                pass
+            try:
+                with self._lock:
+                    with open(self.path, "a", encoding="utf-8", errors="replace") as f:
+                        f.write(data)
+            except Exception:
+                pass
+            return len(data)
+        def flush(self):
+            try:
+                if self.stream:
+                    self.stream.flush()
+            except Exception:
+                pass
+        def isatty(self):
+            return bool(self.stream and hasattr(self.stream, "isatty") and self.stream.isatty())
+        def fileno(self):
+            return self.stream.fileno()
+    if os.environ.get("PULLR_CONSOLE_TEE") == "1":
+        sys.stdout = _Tee(sys.stdout, log_dir / "backend.log")
+        sys.stderr = _Tee(sys.stderr, log_dir / "backend_error.log")
+
+
 def main():
+    _enable_console_file_tee()
     if os.environ.pop("PEAKCUT_RESTARTING", ""):
         _wait_for_port()
-    print(f"\n  PULLR is running:  {config.PUBLIC_URL}\n")
+    print("============================================================", flush=True)
+    print(f"  PULLR Backend Engine | http://{config.HOST}:{config.PORT}", flush=True)
+    print(f"  Data Directory:      {config.DATA_DIR}", flush=True)
+    print(f"  Log Directory:       {diagnostics.log_dir()}", flush=True)
+    print("  Press Ctrl+C or close PULLR window to stop safely.", flush=True)
+    print("============================================================", flush=True)
+    print(f"\n  PULLR is running:  {config.PUBLIC_URL}\n", flush=True)
     if not config.ACCOUNTS and (config.HTTPS or config.HOST not in ("127.0.0.1", "localhost", "::1")):
         print("  Sign-in is off, so anyone who can reach this address can use PeakCut and its AI key.\n"
               "  On a server other people can reach, set PEAKCUT_ACCOUNTS=1 in .env.\n", flush=True)

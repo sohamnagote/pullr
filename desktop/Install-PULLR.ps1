@@ -42,6 +42,7 @@ $required = @(
     (Join-Path $SourceDir "PULLR.ico"),
     (Join-Path $SourceDir "application\studio\server.py"),
     (Join-Path $SourceDir "application\web\index.html"),
+    (Join-Path $SourceDir "runtime\python\python.exe"),
     (Join-Path $SourceDir "runtime\python\pythonw.exe"),
     (Join-Path $SourceDir "runtime\ffmpeg\ffmpeg.exe"),
     (Join-Path $SourceDir "runtime\ffmpeg\ffprobe.exe")

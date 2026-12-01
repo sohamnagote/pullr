@@ -215,17 +215,12 @@ def preserve_code_switching(word: str, target_lang: str) -> str:
 
 # Model Loader
 def _register_nvidia_dlls():
-    """Add pip-installed nvidia-cublas-cu12 / nvidia-cudnn-cu12 bin folders to Windows DLL search path."""
-    import sys
+    """Add pip-installed nvidia-cublas-cu12 / nvidia-cudnn-cu12 bin folders across all site-packages to Windows DLL search path."""
     if os.name != "nt":
         return
     try:
-        sp = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia"
-        if sp.is_dir():
-            for bin_dir in sp.glob("*/bin"):
-                if bin_dir.is_dir():
-                    os.add_dll_directory(str(bin_dir))
-                    os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
+        from . import performance
+        performance._register_nvidia_dlls()
     except Exception:
         pass
 

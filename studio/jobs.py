@@ -226,9 +226,15 @@ def public(job) -> dict:
 
 
 def save(job):
+    if job.get("_deleted"):
+        return
     ctx.bump(job.get("user"))
     with _lock:
+        if job.get("_deleted"):
+            return
         d = Path(job["dir"])
+        if not d.is_dir():
+            return
         for _ in range(5):
             try:
                 text = json.dumps(job, indent=1)
@@ -237,9 +243,12 @@ def save(job):
                 time.sleep(0.05)
         else:
             return
-        tmp = d / "job.json.tmp"
-        tmp.write_text(text, encoding="utf-8")
-        _put_in_place(tmp, d / "job.json")
+        try:
+            tmp = d / "job.json.tmp"
+            tmp.write_text(text, encoding="utf-8")
+            _put_in_place(tmp, d / "job.json")
+        except FileNotFoundError:
+            return
     db.sync_job_record(job)
 
 
@@ -285,18 +294,6 @@ def _set(job, **kw):
 
 
 CANCELLED = "Cancelled by you."
-
-
-def cancel(job) -> dict:
-    """Stop a video that is waiting or being made. Clips already finished are kept; the rest are dropped."""
-    if job.get("kind") == "live" or job.get("status") not in ("queued", "running"):
-        raise ValueError("Only a video that is still being made can be cancelled.")
-    job["cancel_asked"] = True
-    for c in job["clips"]:
-        if c.get("status") in ("queued", "rendering"):
-            c.update(status="dropped", error=None)        # not made: gone, not shown as a failed clip
-    _set(job, status="error", error=CANCELLED, stage="Cancelled", _final=True)
-    return job
 
 
 def _remap(path, folder: Path):
@@ -514,16 +511,18 @@ def cancel(jid) -> bool:
         job = _jobs.get(jid)
         if not job:
             return False
+        job["cancel_asked"] = True
         if job["status"] in ("queued", "running"):
             job["status"] = "cancelled"
             job["stage"] = "Cancelled"
             job["error"] = "Job was cancelled by user."
             for c in job.get("clips", []):
                 if c.get("status") in ("queued", "rendering"):
-                    c["status"] = "cancelled"
-                    c["error"] = "Cancelled"
+                    c["status"] = "dropped"
+                    c["error"] = None
             save(job)
             ctx.bump(job["user"])
+            bulk.update_item_from_job(jid, "cancelled", "Cancelled by user.")
             return True
     return False
 
@@ -551,13 +550,16 @@ def retry_job(jid: str) -> dict:
 
 def delete(jid):
     with _lock:
-        _cancelled_jobs.discard(jid)
+        _cancelled_jobs.add(jid)
         job = _jobs.pop(jid, None)
         if job:
+            job["_deleted"] = True
+            job["cancel_asked"] = True
             _by_user.get(job["user"], {}).pop(jid, None)
     if job:
         ctx.bump(job["user"])
         shutil.rmtree(job["dir"], ignore_errors=True)
+    _cancelled_jobs.discard(jid)
     return bool(job)
 
 
@@ -1999,7 +2001,8 @@ def _run_job(job):
                  metrics=_metrics("transcribe", None, f"YouTube transcript · Block {bi + 1}/{len(blocks)}", "", bi + 1, len(blocks)))
             bw = [dict(w, s=round(w["s"] - shift, 2), e=round(w["e"] - shift, 2)) for w in yt[0] if a / 16000 <= w["s"] < b / 16000]
         else:
-            _set(job, stage="Writing the transcript" + where)
+            _set(job, stage="Writing the transcript" + where,
+                 metrics=_metrics("transcribe", None, f"Block {bi + 1}/{len(blocks)} · Preparing speech engine", "", bi + 1, len(blocks)))
             now_on[0] = bi
             with _ASR_SEM:
                 hear(bi)
@@ -2174,13 +2177,29 @@ def _worker(quick_only=False):
                         continue
                 render_one(job, clip, words)
         except Cancelled:
+            if job.get("_deleted") or is_cancelled(job["id"]) and job["id"] not in _jobs:
+                continue
             for c in job["clips"]:
                 if c.get("status") in ("queued", "rendering"):
                     c.update(status="dropped", error=None)        # not made: gone, not shown as a failed clip
             _set(job, status="error", error=CANCELLED, stage="Cancelled", _final=True)
             bulk.update_item_from_job(job["id"], "cancelled", CANCELLED)
         except Exception as e:  # noqa: BLE001
-            (Path(job["dir"]) / "error.log").write_text(traceback.format_exc(), encoding="utf-8")
+            if job.get("_deleted") or not Path(job["dir"]).is_dir():
+                continue
+            try:
+                (Path(job["dir"]) / "error.log").write_text(traceback.format_exc(), encoding="utf-8")
+            except OSError:
+                pass
+            try:
+                from . import diagnostics
+                diagnostics.record_error(
+                    endpoint="worker", method=kind.upper(), err=e,
+                    stage=job.get("stage", ""), job_id=job.get("id", ""),
+                    context={"title": job.get("title", ""), "source_type": (job.get("source") or {}).get("type", "")},
+                )
+            except Exception:
+                pass
             if kind == "job":
                 for c in job["clips"]:
                     if c.get("status") in ("queued", "rendering"):
