@@ -722,6 +722,28 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
         shutil.rmtree(work, ignore_errors=True)
 
 
+def verify_export(mp4_path: Path, expected_w: int = config.OUT_W, expected_h: int = config.OUT_H, expect_audio: bool = True) -> dict:
+    """Verify via ffprobe that an exported clip is a real playable MP4 with valid video, audio, and resolution."""
+    import json as _json
+    if not mp4_path.is_file() or mp4_path.stat().st_size < 10000:
+        raise RuntimeError(f"Exported file missing or empty: {mp4_path.name}")
+    out = run(["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(mp4_path)])
+    data = _json.loads(out)
+    streams = data.get("streams") or []
+    v = next((s for s in streams if s.get("codec_type") == "video"), None)
+    a = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    if not v:
+        raise RuntimeError(f"Exported file {mp4_path.name} has no video stream.")
+    if int(v.get("width") or 0) != expected_w or int(v.get("height") or 0) != expected_h:
+        raise RuntimeError(f"Exported resolution {v.get('width')}x{v.get('height')} != {expected_w}x{expected_h}.")
+    dur = float((data.get("format") or {}).get("duration") or v.get("duration") or 0.0)
+    if dur < 0.3:
+        raise RuntimeError(f"Exported clip duration invalid ({dur:.2f}s).")
+    if expect_audio and not a:
+        raise RuntimeError(f"Exported file {mp4_path.name} is missing its audio stream.")
+    return {"duration": dur, "width": int(v["width"]), "height": int(v["height"]), "has_audio": bool(a), "bytes": mp4_path.stat().st_size}
+
+
 def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layout, fg_h, ass: str, look, cam, crop, face,
                info, extras, meta) -> dict:
     global _nvenc_ok, _qsv_ok
@@ -867,6 +889,8 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
             _qsv_ok = False
     if not ok:
         raise RuntimeError(f"Render failed: {err}")
+    mp4_out = work / f"{name}.mp4"
+    verify_export(mp4_out, expected_w=config.OUT_W, expected_h=config.OUT_H, expect_audio=True)
     cover_t = min(1.2, (end - start) / 2)
     run(["ffmpeg", "-y", "-v", "error", "-ss", f"{cover_t:.2f}", "-i", f"{name}.mp4", "-frames:v", "1",
          "-q:v", "3", f"{name}.jpg"], cwd=work)

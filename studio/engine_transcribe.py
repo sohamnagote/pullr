@@ -266,12 +266,29 @@ def get_whisper_model(model_size: str = "base", compute_type: str = "int8"):
     _register_nvidia_dlls()
     import faster_whisper
 
-    device, effective_compute, reason = performance.choose_whisper_device(model_size, compute_type)
     limits = performance.concurrency_limits()
-    key = f"{model_size}_{device}_{effective_compute}"
     download_dir = str(config.MODELS_DIR / "whisper")
 
     with _provider_lock:
+        # 1. Reuse already-loaded CUDA model FIRST so we never double-count its own VRAM and fall back to CPU!
+        if performance.mode() not in ("battery_saver", "efficiency"):
+            for k, mdl in _active_whisper_models.items():
+                meta = _model_meta.get(k) or {}
+                if meta.get("size") == model_size and meta.get("device") == "cuda":
+                    meta["last_used"] = time.time()
+                    performance.set_runtime(active_ai_model=f"whisper-{model_size}", inference_device=f"cuda ({meta.get('compute', 'int8_float16')})")
+                    return mdl
+
+        device, effective_compute, reason = performance.choose_whisper_device(model_size, compute_type)
+        # 2. If VRAM looked tight while another cached model was holding VRAM, free stale models and re-probe GPU!
+        if device == "cpu" and _active_whisper_models and performance.mode() not in ("battery_saver", "efficiency"):
+            _active_whisper_models.clear()
+            _active_batched_pipelines.clear()
+            _model_meta.clear()
+            gc.collect()
+            device, effective_compute, reason = performance.choose_whisper_device(model_size, compute_type)
+
+        key = f"{model_size}_{device}_{effective_compute}"
         if key in _active_whisper_models:
             _model_meta[key]["last_used"] = time.time()
             meta = _model_meta[key]

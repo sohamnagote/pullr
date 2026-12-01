@@ -1113,13 +1113,15 @@ def sources_of(creator_id, limit=8) -> list:
 
 def render_one(job, clip, words):
     d = Path(job["dir"])
-    t_clip0 = time.time()
+    t_clip0 = float(clip.get("started_at") or time.time())
     clip["status"] = "rendering"
     clip["stage"] = "Preparing"
     clip["started_at"] = round(t_clip0, 2)
     save(job)
     try:
         if not clip.get("src") and not job.get("source_path"):
+            clip["stage"] = "Extracting"
+            save(job)
             _piece_again(job, clip)
         off = clip.get("src_offset", 0.0)
         src = Path(clip["src"]) if clip.get("src") else Path(job["source_path"])
@@ -1127,7 +1129,9 @@ def render_one(job, clip, words):
             raise RuntimeError("The original video is no longer kept, so this clip can't be made again. Add the video again to get new clips from it.")
         if not clip.get("src"):
             clip["end"] = min(clip["end"], job["duration"])
-        if not clip.get("heard") and not clip.get("version") and not clip.get("listen_error") and can_listen():
+        has_local_words = sum(1 for w in (words or []) if clip["start"] - 1.5 <= w.get("s", -1) <= clip["end"] + 1.5) >= 3
+        need_listen = (job.get("kind") == "live") or not has_local_words
+        if need_listen and not clip.get("heard") and not clip.get("version") and not clip.get("listen_error") and can_listen():
             try:                         # the first time only: a clip someone has re-trimmed keeps their cut
                 usage.set_context(job.get("creator"), job.get("title") or "")
                 _listen(job, clip, src, off, words)
@@ -1279,7 +1283,9 @@ def render_one(job, clip, words):
                     clip.update(dual_words=draw_dual, dual_for=span + [dl])
                     extras = {**(extras or {}), "dual_words": [dict(w, s=w["s"] - off, e=w["e"] - off) for w in draw_dual]}
             clip["stage"] = "Rendering"
+            save(job)
             out = render.render_clip(src, d / "clips", clip["id"], local, near, job["width"], job["height"], extras=extras)
+            clip["stage"] = "Finalizing"
             if f_vcap is not None:
                 clip["social_caption"] = f_vcap.result()
         finally:
@@ -1289,7 +1295,7 @@ def render_one(job, clip, words):
         clip.update(
             out,
             status="done",
-            stage="Ready",
+            stage="Completed",
             finished_at=round(time.time(), 2),
             render_sec=clip_el,
             speed_x=round(clip_dur / clip_el, 1),
@@ -1378,29 +1384,14 @@ def _wait_for_clips(job, futures, began, workers):
                 except Exception as e:
                     clip.update(status="error", error=safe.friendly(e, 300))
                     save(job)
-                if mp4_file.is_file() and mp4_file.stat().st_size > 1000:
+                if mp4_file.is_file() and mp4_file.stat().st_size > 10000:
                     if not jpg_file.is_file() or jpg_file.stat().st_size < 100:
                         try:
                             from . import render
                             render.run(["ffmpeg", "-y", "-v", "error", "-ss", "0.5", "-i", str(mp4_file), "-frames:v", "1", "-q:v", "3", str(jpg_file)])
                         except Exception:
                             pass
-                    clip.update(status="done", file=f"{cid}.mp4", cover=f"{cid}.jpg", error=None)
-                done_cnt += 1
-                if began.get(cid):
-                    finished_durs.append(max(0.4, time.time() - began[cid]))
-                changed = True
-                continue
-
-            # If still running or completed without future result yet, check if video is already on disk
-            if mp4_file.is_file() and mp4_file.stat().st_size > 1000:
-                if not jpg_file.is_file() or jpg_file.stat().st_size < 100:
-                    try:
-                        from . import render
-                        render.run(["ffmpeg", "-y", "-v", "error", "-ss", "0.5", "-i", str(mp4_file), "-frames:v", "1", "-q:v", "3", str(jpg_file)])
-                    except Exception:
-                        pass
-                clip.update(status="done", file=f"{cid}.mp4", cover=f"{cid}.jpg", error=None)
+                    clip.update(status="done", stage="Completed", file=f"{cid}.mp4", cover=f"{cid}.jpg", error=None)
                 done_cnt += 1
                 if began.get(cid):
                     finished_durs.append(max(0.4, time.time() - began[cid]))
@@ -1409,8 +1400,9 @@ def _wait_for_clips(job, futures, began, workers):
 
             t = began.get(cid)
             if t and (time.time() - t > CLIP_MINUTES * 60):
-                clip.update(status="error", error=late)
-                creators.log(job["creator"], f"Clip stopped after {CLIP_MINUTES:g} minutes: {clip.get('title') or clip.get('hook') or cid}")
+                stalled_stage = clip.get("stage") or "Rendering"
+                clip.update(status="error", stage="Failed", error=f"Clip stalled in stage '{stalled_stage}' and was stopped. Click Retry to re-make.")
+                creators.log(job["creator"], f"Clip stopped after {CLIP_MINUTES:g} minutes in {stalled_stage}: {clip.get('title') or clip.get('hook') or cid}")
                 done_cnt += 1
                 changed = True
                 continue
@@ -1877,7 +1869,11 @@ def _run_job(job):
 
     def make(clip, words_now):
         began[clip["id"]] = time.time()
+        clip["started_at"] = round(began[clip["id"]], 2)
         if src["type"] == "url" and (pieces or not whole_video()):
+            clip["status"] = "rendering"
+            clip["stage"] = "Extracting"
+            save(job)
             _fetch_piece(job, clip, audio)
         if clip["status"] != "error" and clip.get("captions", True) and yt_model:
             # The clip was found with YouTube's transcript. What is shown on screen comes from our own model,
@@ -1961,10 +1957,14 @@ def _run_job(job):
         if done_blocks < len(blocks):     # words past the last finished part are transcribed again
             cut = blocks[done_blocks][0] / 16000
             words = [w for w in words if w["s"] < cut]
-        for c in job["clips"]:            # clips found before the restart that were not finished yet
-            if c.get("status") not in ("done", "error", "dropped"):
-                c["status"] = "queued"
-                futures.append((renders.submit(ctx.bind(make), c, list(words)), c))
+        pending_clips = sorted(
+            [c for c in job["clips"] if c.get("status") not in ("done", "error", "dropped")],
+            key=lambda c: -float(c.get("score") or 0),
+        )
+        for c in pending_clips:            # clips found before the restart: highest-scored clip dispatched first
+            c["status"] = "queued"
+            c["stage"] = "Queued"
+            futures.append((renders.submit(ctx.bind(make), c, list(words)), c))
         save(job)
     # Transcribe one block at a time on GPU (ahead=1) so RTX 4050 BatchedInferencePipeline never contends
     # with itself, while overlapping the next block's transcription with AI clip-finding and FFmpeg rendering.
@@ -2072,10 +2072,10 @@ def _run_job(job):
                 else:
                     keep.append(c)
             found = keep
-        for c in found:
+        for c in sorted(found, key=lambda x: -float(x.get("score") or 0)):
             c.update(id=f"clip{len(job['clips']) + 1:02d}", start=round(c["start"] + shift, 2),
                      end=round(c["end"] + shift, 2), style=o["style"], layout=o["layout"],
-                     captions=o.get("captions", True), status="queued", version=0)
+                     captions=o.get("captions", True), status="queued", stage="Candidate detected", version=0)
             if o.get("look"):
                 c.update(look=o["look"], template=o.get("template", ""))
             if o.get("hook_text"):        # the person's own big text, on every clip, in place of the AI's
