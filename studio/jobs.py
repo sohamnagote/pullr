@@ -1530,8 +1530,8 @@ def shrink_stretches(job) -> int:
                 c["shrunk"] = True
                 continue
             tmp = src.with_name(src.stem + ".1080" + src.suffix)
-            media.run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-map", "0", "-vf", "scale=-2:1080", "-c:v", "libx264",
-                       "-preset", "veryfast", "-crf", "20", "-c:a", "copy", str(tmp)], timeout=1800)
+            media.run(["ffmpeg", "-y", "-v", "error", "-threads", "0", "-i", str(src), "-map", "0", "-vf", "scale=-2:1080:flags=fast_bilinear", "-c:v", "libx264",
+                       "-preset", "superfast", "-crf", "20", "-c:a", "copy", str(tmp)], timeout=1800)
             before = src.stat().st_size
             tmp.replace(src)
             freed += max(0, before - src.stat().st_size)

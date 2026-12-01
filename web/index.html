@@ -5692,7 +5692,11 @@ function drawJobs() {
     let el = $(`section[data-job="${j.id}"]`, root);
     if (!el) { el = document.createElement("section"); el.className = "job"; el.dataset.job = j.id; }
     if (root.children[i] !== el) root.insertBefore(el, root.children[i] || null);
-    putJob(el, j);
+    const sig = j.status === "live" ? "" : JSON.stringify([j.status, j.progress, j.stage, j.title, j.error, j.campaign, j.metrics?.eta_sec, S.sel?.size || 0, (j.clips || []).map(c => [c.id, c.status, c.progress, c.title, c.score, c.file, c.published])]);
+    if (!sig || el.dataset.sig !== sig) {
+      putJob(el, j);
+      if (sig) el.dataset.sig = sig;
+    }
   });
 }
 
@@ -7723,15 +7727,16 @@ function renderPerfMetrics(d) {
   const g = d.gpu || {}, cpu = d.cpu || {}, ram = d.ram || {}, caps = d.capabilities || {}, rt = d.runtime || {}, ind = d.indicators || {};
   const vramPct = g.vram_total_mb ? Math.min(100, Math.round(100 * g.vram_used_mb / g.vram_total_mb)) : 0;
   const ramPct = ram.total_gb ? Math.min(100, Math.round(100 * ram.used_gb / ram.total_gb)) : 0;
+  const etaTxt = rt.eta_sec != null ? (rt.eta_sec >= 60 ? `${Math.floor(rt.eta_sec / 60)}m ${rt.eta_sec % 60}s` : `${rt.eta_sec}s`) : "—";
   return `<div class="perf-card"><h4>GPU & VRAM</h4>
       <div class="big">${g.available ? `${esc(g.name || "NVIDIA GPU")}` : "CPU Fallback"}</div>
       <p class="sub">${g.available ? `${g.vram_used_mb} / ${g.vram_total_mb} MiB used · ${g.vram_free_mb} MiB free` : "No CUDA telemetry available"}</p>
       ${g.available ? `<div class="perf-meter"><i style="width:${vramPct}%"></i></div><p class="sub">GPU util: <b>${g.utilization_pct || 0}%</b>${g.temperature_c != null ? ` · ${g.temperature_c}°C` : ""}${g.driver_version ? ` · Driver ${esc(g.driver_version)}` : ""}</p>` : ""}
     </div>
-    <div class="perf-card"><h4>CPU & System RAM</h4>
+    <div class="perf-card"><h4>CPU, RAM & Disk I/O</h4>
       <div class="big">${cpu.usage_pct ?? 0}% CPU · ${ram.used_gb || 0} / ${ram.total_gb || 0} GB</div>
       <div class="perf-meter"><i style="width:${ramPct}%"></i></div>
-      <p class="sub">${cpu.cores || 0} logical cores · ${ram.free_gb || 0} GB RAM free · ${d.disk_free_gb || 0} GB disk free</p>
+      <p class="sub">${cpu.cores || 0} cores · ${ram.free_gb || 0} GB RAM free · Disk: <b>${rt.disk_io_mbps ? `${rt.disk_io_mbps} MB/s` : "Idle"}</b> (${d.disk_free_gb || 0} GB free)</p>
       ${ind.memory_pressure ? `<p class="sub" style="color:var(--bad)"><b>Memory pressure detected</b> — concurrency auto-throttled</p>` : ""}
     </div>
     <div class="perf-card"><h4>Speech AI Inference</h4>
@@ -7744,16 +7749,17 @@ function renderPerfMetrics(d) {
       <p class="sub">${rt.avg_render_speed_x ? `Avg render: <b>${rt.avg_render_speed_x}x</b> realtime · Last: ${rt.last_render_duration_sec}s` : "No recent renders measured yet."}</p>
       <p class="sub">${caps.nvenc_ok ? "Hardware NVENC active." : `Hardware NVENC skipped (${esc(caps.nvenc_reason || "unsupported")}). Update NVIDIA driver to 610+ or use an NVENC-13.0 FFmpeg build.`}</p>
     </div>
-    <div class="perf-card"><h4>Queue, Network & Bottleneck</h4>
-      <div class="big">${rt.active_jobs || 0} active · ${rt.queue_length || 0} queued</div>
-      <p class="sub">Download speed: <b>${rt.network_speed_mbps ? `${rt.network_speed_mbps} Mbps` : "Idle"}</b></p>
+    <div class="perf-card"><h4>Queue, Network & ETA</h4>
+      <div class="big">${rt.active_jobs || 0} active · ${rt.queue_length || 0} queued${rt.eta_sec != null ? ` · ETA ${etaTxt}` : ""}</div>
+      <p class="sub">Down: <b>${rt.network_speed_mbps ? `${rt.network_speed_mbps} Mbps` : "Idle"}</b> · Up: <b>${rt.upload_speed_mbps ? `${rt.upload_speed_mbps} Mbps` : "Idle"}</b></p>
       <p class="sub">Bottleneck: <b>${esc(ind.bottleneck || "None")}</b></p>
       <p class="sub">${esc(rt.current_task || "Waiting for videos or clips.")}</p>
     </div>`;
 }
 function renderPerfBody(d) {
   const s = d.settings || {}, lim = d.limits || {};
-  const modeCard = (id, name, desc) => `<button type="button" class="perf-mode ${s.mode === id ? "on" : ""}" data-act="perfmode" data-m="${id}"><b>${ic("bolt")}${name}</b><span>${desc}</span></button>`;
+  const isMode = id => s.mode === id || (id === "efficiency" && s.mode === "battery_saver");
+  const modeCard = (id, name, desc) => `<button type="button" class="perf-mode ${isMode(id) ? "on" : ""}" data-act="perfmode" data-m="${id}"><b>${ic("bolt")}${name}</b><span>${desc}</span></button>`;
   const expOpt = (id, label, desc) => `<button type="button" class="perf-mode ${s.export_profile === id ? "on" : ""}" data-act="perfexport" data-p="${id}"><b>${label}</b><span>${desc}</span></button>`;
   return `<section class="set-sec">
       <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
@@ -7761,10 +7767,10 @@ function renderPerfBody(d) {
         <button class="btn sm ghost" type="button" data-act="perfunload">${ic("trash")}Free idle VRAM</button>
       </div>
       <div class="perf-modes" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
-        ${modeCard("balanced", "Balanced", `Moderate concurrency (${lim.job_workers || 2} jobs · ${lim.render_workers || 3} renders) with CUDA.`)}
-        ${modeCard("high_performance", "High Performance", `Prioritizes active jobs & CUDA (batch ${lim.whisper_batch_size || 8}) within 6 GB VRAM.`)}
         ${modeCard("max_throughput", "Maximum Throughput", "Adaptive CPU/GPU/network scheduling for maximum completed clips/sec.")}
-        ${modeCard("battery_saver", "Battery Saver", "Low concurrency, CPU int8, avoids holding GPU VRAM.")}
+        ${modeCard("high_performance", "High Performance", `Prioritizes active jobs & CUDA (batch ${lim.whisper_batch_size || 8}) within 6 GB VRAM.`)}
+        ${modeCard("balanced", "Balanced", `Moderate concurrency (${lim.job_workers || 2} jobs · ${lim.render_workers || 4} renders) with CUDA.`)}
+        ${modeCard("efficiency", "Efficiency", "Low concurrency, CPU int8, avoids holding GPU VRAM.")}
       </div>
       <h3 style="margin:18px 0 6px;font-size:14px">Export Quality vs Speed</h3>
       <div class="perf-modes">

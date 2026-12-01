@@ -33,6 +33,7 @@ logger = logging.getLogger("peakcut.transcribe")
 # Global config & lock
 _provider_lock = threading.Lock()
 _active_whisper_models: Dict[str, Any] = {}
+_active_batched_pipelines: Dict[int, Any] = {}
 _model_meta: Dict[str, Dict[str, Any]] = {}
 
 # Custom Vocabulary Storage
@@ -235,6 +236,7 @@ def unload_all_models() -> int:
     with _provider_lock:
         n = len(_active_whisper_models)
         _active_whisper_models.clear()
+        _active_batched_pipelines.clear()
         _model_meta.clear()
     if n:
         gc.collect()
@@ -250,7 +252,9 @@ def unload_idle_models(max_idle_sec: float = 600.0) -> int:
         for k in list(_active_whisper_models):
             last = (_model_meta.get(k) or {}).get("last_used", now)
             if now - last > max_idle_sec:
-                _active_whisper_models.pop(k, None)
+                mdl = _active_whisper_models.pop(k, None)
+                if mdl is not None:
+                    _active_batched_pipelines.pop(id(mdl), None)
                 _model_meta.pop(k, None)
                 removed += 1
     if removed:
@@ -427,7 +431,11 @@ def transcribe_whisper(
         if use_vad and total_duration >= 10.0 and batch_sz > 1:
             try:
                 from faster_whisper import BatchedInferencePipeline
-                batched = BatchedInferencePipeline(model=mdl)
+                with _provider_lock:
+                    batched = _active_batched_pipelines.get(id(mdl))
+                    if batched is None:
+                        batched = BatchedInferencePipeline(model=mdl)
+                        _active_batched_pipelines[id(mdl)] = batched
                 return batched.transcribe(
                     audio_f32,
                     language=whisper_lang,

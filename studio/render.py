@@ -525,8 +525,8 @@ def _filter(layout, fg_h, facecam=None, speaker_x=None):
                 f"[r]crop=iw/2:ih:iw/2:0,{half}[u];[t][u]vstack,setsar=1[v0];")
     return (f"[0:v]fps={config.OUT_FPS},split=2[a][b];"
             f"[a]scale=180:320:force_original_aspect_ratio=increase,crop=180:320,boxblur=4:1,"
-            f"scale={W}:{H},eq=brightness=-0.14:saturation=1.15[bg];"
-            f"[b]scale={W}:{fg_h}:force_original_aspect_ratio=increase,crop={W}:{fg_h}[fg];"
+            f"scale={W}:{H}:flags=fast_bilinear,eq=brightness=-0.14:saturation=1.15[bg];"
+            f"[b]scale={W}:{fg_h}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop={W}:{fg_h}[fg];"
             f"[bg][fg]overlay=0:(H-h)/2,setsar=1[v0];")
 
 

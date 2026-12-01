@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import config, load
 
-MODES = ("balanced", "high_performance", "max_throughput", "battery_saver")
+MODES = ("balanced", "high_performance", "max_throughput", "efficiency", "battery_saver")
 EXPORT_PROFILES = ("fast", "balanced", "quality")
 
 # Approximate VRAM footprint (MiB) for Faster-Whisper models including workspace activations.
@@ -38,10 +38,15 @@ _runtime = {
     "whisper_init_sec": 0.0,
     "network_speed_bps": 0.0,
     "network_speed_at": 0.0,
+    "upload_speed_bps": 0.0,
+    "upload_speed_at": 0.0,
+    "eta_sec": None,
+    "eta_at": 0.0,
     "render_speeds": collections.deque(maxlen=12),
     "recent_durations": collections.deque(maxlen=12),
     "cuda_oom_fallbacks": 0,
 }
+_disk_prev = {"at": 0.0, "read": 0, "write": 0, "read_mbps": 0.0, "write_mbps": 0.0}
 
 
 def _perf_file() -> Path:
@@ -93,7 +98,9 @@ def save_settings(patch: dict) -> dict:
         if "mode" in patch:
             m = str(patch["mode"]).strip().lower()
             if m not in MODES:
-                raise ValueError("Mode must be balanced, high_performance, or battery_saver.")
+                raise ValueError("Mode must be balanced, high_performance, max_throughput, or efficiency.")
+            if m == "battery_saver":
+                m = "efficiency"
             cur["mode"] = m
         if "export_profile" in patch:
             ep = str(patch["export_profile"]).strip().lower()
@@ -410,7 +417,7 @@ def concurrency_limits() -> dict:
     ram_free = system_memory().get("free_gb", 8.0)
     cores = os.cpu_count() or 8
     caps = probe_capabilities()
-    if m == "battery_saver":
+    if m in ("battery_saver", "efficiency"):
         return {
             "job_workers": 1,
             "render_workers": 2,
@@ -470,6 +477,66 @@ def set_network_speed(bps: float):
         _runtime["network_speed_at"] = time.time()
 
 
+def set_upload_speed(bps: float):
+    with _lock:
+        _runtime["upload_speed_bps"] = max(0.0, float(bps or 0.0))
+        _runtime["upload_speed_at"] = time.time()
+
+
+def set_eta(seconds: float | None):
+    with _lock:
+        _runtime["eta_sec"] = max(0.0, float(seconds)) if seconds is not None else None
+        _runtime["eta_at"] = time.time()
+
+
+def disk_io_telemetry() -> dict:
+    """Real OS-wide physical disk read/write MB/s via Windows IOCTL_DISK_PERFORMANCE."""
+    if os.name != "nt":
+        return {"read_mbps": 0.0, "write_mbps": 0.0, "total_mbps": 0.0}
+    try:
+        from ctypes import wintypes
+        k32 = ctypes.windll.kernel32
+        k32.CreateFileW.restype = wintypes.HANDLE
+        h = k32.CreateFileW(r"\\.\PhysicalDrive0", 0, 3, None, 3, 0, None)
+        if not h or h == wintypes.HANDLE(-1).value:
+            return {"read_mbps": 0.0, "write_mbps": 0.0, "total_mbps": 0.0}
+        class _DiskPerf(ctypes.Structure):
+            _fields_ = [
+                ("BytesRead", ctypes.c_longlong),
+                ("BytesWritten", ctypes.c_longlong),
+                ("ReadTime", ctypes.c_longlong),
+                ("WriteTime", ctypes.c_longlong),
+                ("IdleTime", ctypes.c_longlong),
+                ("ReadCount", ctypes.c_ulong),
+                ("WriteCount", ctypes.c_ulong),
+                ("QueueDepth", ctypes.c_ulong),
+                ("SplitCount", ctypes.c_ulong),
+                ("QueryTime", ctypes.c_longlong),
+                ("StorageDeviceNumber", ctypes.c_ulong),
+                ("StorageManagerName", ctypes.c_wchar * 8),
+            ]
+        dp = _DiskPerf()
+        ret = wintypes.DWORD()
+        ok = k32.DeviceIoControl(h, 0x00070020, None, 0, ctypes.byref(dp), ctypes.sizeof(dp), ctypes.byref(ret), None)
+        k32.CloseHandle(h)
+        if not ok:
+            return {"read_mbps": 0.0, "write_mbps": 0.0, "total_mbps": 0.0}
+        now = time.monotonic()
+        with _lock:
+            dt = now - _disk_prev["at"]
+            if _disk_prev["at"] > 0 and dt >= 0.4:
+                r_mbps = max(0.0, (dp.BytesRead - _disk_prev["read"]) / dt / (1024 * 1024))
+                w_mbps = max(0.0, (dp.BytesWritten - _disk_prev["write"]) / dt / (1024 * 1024))
+                _disk_prev.update(at=now, read=dp.BytesRead, write=dp.BytesWritten,
+                                  read_mbps=round(r_mbps, 2), write_mbps=round(w_mbps, 2))
+            elif _disk_prev["at"] == 0:
+                _disk_prev.update(at=now, read=dp.BytesRead, write=dp.BytesWritten)
+            r, w = _disk_prev["read_mbps"], _disk_prev["write_mbps"]
+            return {"read_mbps": r, "write_mbps": w, "total_mbps": round(r + w, 2)}
+    except Exception:
+        return {"read_mbps": 0.0, "write_mbps": 0.0, "total_mbps": 0.0}
+
+
 def note_cuda_oom():
     with _lock:
         _runtime["cuda_oom_fallbacks"] += 1
@@ -500,10 +567,13 @@ def dashboard() -> dict:
     except Exception:
         q_stats = {"active_jobs": 0, "queue_length": 0}
 
+    disk_io = disk_io_telemetry()
     with _lock:
         speeds = list(_runtime["render_speeds"])
         durs = list(_runtime["recent_durations"])
         net_bps = _runtime["network_speed_bps"] if (time.time() - _runtime["network_speed_at"]) < 6.0 else 0.0
+        up_bps = _runtime["upload_speed_bps"] if (time.time() - _runtime["upload_speed_at"]) < 6.0 else 0.0
+        eta_sec = _runtime["eta_sec"] if (_runtime["eta_sec"] is not None and (time.time() - _runtime["eta_at"]) < 15.0) else None
         rt = {
             "current_task": _runtime["current_task"],
             "active_ai_model": _runtime["active_ai_model"],
@@ -511,6 +581,12 @@ def dashboard() -> dict:
             "whisper_init_sec": _runtime["whisper_init_sec"],
             "network_speed_mbps": round(net_bps * 8 / 1_000_000, 2) if net_bps else 0.0,
             "network_speed_bps": round(net_bps),
+            "upload_speed_mbps": round(up_bps * 8 / 1_000_000, 2) if up_bps else 0.0,
+            "upload_speed_bps": round(up_bps),
+            "disk_io_mbps": disk_io["total_mbps"],
+            "disk_read_mbps": disk_io["read_mbps"],
+            "disk_write_mbps": disk_io["write_mbps"],
+            "eta_sec": round(eta_sec) if eta_sec is not None else None,
             "active_jobs": q_stats["active_jobs"],
             "queue_length": q_stats["queue_length"],
             "avg_render_speed_x": round(sum(speeds) / len(speeds), 2) if speeds else 0.0,
