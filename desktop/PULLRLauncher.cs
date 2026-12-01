@@ -649,8 +649,9 @@ namespace PullrDesktop
             {
                 var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/healthz");
                 req.Method = "GET";
-                req.Timeout = 1500;
-                req.ReadWriteTimeout = 1500;
+                req.Proxy = null;
+                req.Timeout = 1000;
+                req.ReadWriteTimeout = 1000;
                 using (var resp = (HttpWebResponse)req.GetResponse())
                 using (var sr = new StreamReader(resp.GetResponseStream()))
                 {
@@ -754,7 +755,7 @@ namespace PullrDesktop
                 _cmdPid = _backendProc.Id;
             }
 
-            for (int i = 0; i < 120; i++)
+            for (int i = 0; i < 300; i++)
             {
                 if (_backendProc.HasExited)
                 {
@@ -767,7 +768,7 @@ namespace PullrDesktop
                     _backendPyPid = healthPid > 0 ? healthPid : _backendProc.Id;
                     return true;
                 }
-                Thread.Sleep(350);
+                Thread.Sleep(100);
             }
 
             Log("ERROR", "Timed out waiting for backend health check on 127.0.0.1:" + port);
@@ -990,6 +991,7 @@ namespace PullrDesktop
             {
                 var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/api/app/shutdown");
                 req.Method = "POST";
+                req.Proxy = null;
                 req.ContentLength = 0;
                 req.Timeout = 2000;
                 if (!string.IsNullOrEmpty(token)) req.Headers.Add("X-PULLR-Token", token);

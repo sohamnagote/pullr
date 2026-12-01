@@ -40,6 +40,7 @@ $StudioDst = Join-Path $AppDir "studio"
 $WebDst = Join-Path $AppDir "web"
 & robocopy (Join-Path $RepoRoot "studio") $StudioDst /E /XD "__pycache__" ".pytest_cache" /XF "*.pyc" "*.pyo" /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Failed copying studio" }
+& (Join-Path $RepoRoot ".venv\Scripts\python.exe") -m compileall -q $StudioDst
 & robocopy (Join-Path $RepoRoot "web") $WebDst /E /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Failed copying web" }
 
