@@ -396,7 +396,7 @@ def probe_capabilities(force: bool = False) -> dict:
         "nvenc_reason": nvenc_reason,
         "qsv_ok": qsv_ok,
         "qsv_reason": qsv_reason,
-        "active_video_encoder": "h264_nvenc" if nvenc_ok else "libx264 (CPU fast; faster than QSV on filtergraphs)" if qsv_ok else "libx264",
+        "active_video_encoder": "h264_nvenc" if nvenc_ok else "h264_qsv (Intel QuickSync)" if qsv_ok else "libx264",
     }
     with _lock:
         _caps_cache.update(at=time.time(), data=caps)
@@ -458,7 +458,7 @@ def concurrency_limits() -> dict:
     if m == "max_throughput":
         return {
             "job_workers": 6 if ram_free >= 0.8 else 4,
-            "render_workers": max(8, min(12, cores)) if ram_free >= 0.6 else 6,
+            "render_workers": 8 if ram_free >= 0.6 else 4,
             "ai_window_workers": 10,
             "whisper_batch_size": 32 if caps["cuda_ready"] else 4,
             "max_cached_cuda_models": 1,

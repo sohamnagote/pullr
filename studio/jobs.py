@@ -1113,7 +1113,10 @@ def sources_of(creator_id, limit=8) -> list:
 
 def render_one(job, clip, words):
     d = Path(job["dir"])
+    t_clip0 = time.time()
     clip["status"] = "rendering"
+    clip["stage"] = "Preparing"
+    clip["started_at"] = round(t_clip0, 2)
     save(job)
     try:
         if not clip.get("src") and not job.get("source_path"):
@@ -1275,12 +1278,24 @@ def render_one(job, clip, words):
                 if draw_dual:
                     clip.update(dual_words=draw_dual, dual_for=span + [dl])
                     extras = {**(extras or {}), "dual_words": [dict(w, s=w["s"] - off, e=w["e"] - off) for w in draw_dual]}
+            clip["stage"] = "Rendering"
             out = render.render_clip(src, d / "clips", clip["id"], local, near, job["width"], job["height"], extras=extras)
             if f_vcap is not None:
                 clip["social_caption"] = f_vcap.result()
         finally:
             prep_pool.shutdown(wait=False)
-        clip.update(out, status="done", version=clip.get("version", 0) + 1, error=None)
+        clip_el = round(max(0.1, time.time() - t_clip0), 2)
+        clip_dur = max(0.5, float(clip["end"]) - float(clip["start"]))
+        clip.update(
+            out,
+            status="done",
+            stage="Ready",
+            finished_at=round(time.time(), 2),
+            render_sec=clip_el,
+            speed_x=round(clip_dur / clip_el, 1),
+            version=clip.get("version", 0) + 1,
+            error=None,
+        )
         post = {k: clip[k] for k in ("title", "description", "hashtags", "hook", "start", "end", "score", "social_caption") if k in clip}
         (d / "clips" / f"{clip['id']}.json").write_text(json.dumps(post, indent=1), encoding="utf-8")
         if clip["version"] == 1:

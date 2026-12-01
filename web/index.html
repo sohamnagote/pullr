@@ -5490,17 +5490,19 @@ function clipHtml(j, c) {
   const m = `/media/${j.id}/`, a = `data-j="${j.id}" data-c="${esc(c.id)}"`;
   const body = c.status === "done" ? `<img src="${m}${esc(c.cover)}?v=${c.version}" alt="" loading="lazy"><span class="veil"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8a1 1 0 0 0 1.5.86l10.2-6.4a1 1 0 0 0 0-1.72L9.5 4.74A1 1 0 0 0 8 5.6Z" fill="currentColor"/></svg></span></span>`
     : c.status === "error" ? `<span class="making" style="animation:none;color:var(--bad);background:var(--bad-soft)">Could not make this clip. Open it to try again.</span>`
-    : `<span class="making">${c.status === "rendering" ? "Making this clip…" : "Waiting its turn…"}</span>`;
+    : `<span class="making">${c.status === "rendering" ? `${esc(c.stage || "Rendering")}…${c.started_at ? ` <em data-jel="${c.started_at}" style="font-style:normal;opacity:.85">0:00</em>` : ""}` : "Waiting in parallel queue…"}</span>`;
   const key = `c:${j.id}:${c.id}`, busyClip = c.status === "queued" || c.status === "rendering";
   return `<article class="clip ${sel().has(key) ? "picked" : ""}">
     <button class="shot" data-act="openclip" ${a} aria-label="Open clip: ${esc(c.title || c.hook)}">${body}
       <span class="badge l ${scoreCls(c.score)}" title="${c.score ? "AI score" : "Made by hand"}">${c.score ? `Score ${c.score}` : "By hand"}</span><span class="badge r">${fmt(c.end - c.start)}</span>${clipDots(c)}</button>
     <div class="clip-body">
       <div class="ttl2" title="${esc(c.title || c.hook || "")}">${esc(c.title || c.hook || "Untitled clip")}</div>
-      ${(c.captions === false || (c.sfx_events && c.sfx_events.length)) ? `<div class="row" style="gap:4px;margin:2px 0 4px;flex-wrap:wrap">
+      <div class="row" style="gap:6px;margin:2px 0 4px;flex-wrap:wrap;align-items:center">
+        <span class="sub" style="font-size:11px">${fmt(c.start)}–${fmt(c.end)}</span>
+        ${c.status === "done" && c.render_sec ? `<span class="pill ok" style="font-size:10px">${c.render_sec}s${c.speed_x ? ` · ${c.speed_x}x RT` : ""}</span>` : ""}
         ${c.captions === false ? `<span class="pill" style="font-size:10px">No captions</span>` : ""}
         ${c.sfx_events?.length ? `<span class="pill brand" style="font-size:10px">SFX ×${c.sfx_events.length}</span>` : ""}
-      </div>` : ""}
+      </div>
       ${c.social_caption ? `<div class="sub" title="${esc(c.social_caption)}" style="font-size:11px;line-height:1.35;margin:4px 0 6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;opacity:0.88">${esc(c.social_caption)}</div>` : ""}
       ${c.status === "done" ? clipWhere(c) : ""}
       <div class="clip-foot">
@@ -5766,7 +5768,7 @@ function drawJobs() {
     let el = $(`section[data-job="${j.id}"]`, root);
     if (!el) { el = document.createElement("section"); el.className = "job"; el.dataset.job = j.id; }
     if (root.children[i] !== el) root.insertBefore(el, root.children[i] || null);
-    const sig = j.status === "live" ? "" : JSON.stringify([j.status, j.progress, j.stage, j.title, j.error, j.campaign, j.metrics?.eta_sec, S.sel?.size || 0, (j.clips || []).map(c => [c.id, c.status, c.progress, c.title, c.score, c.file, c.published])]);
+    const sig = j.status === "live" ? "" : JSON.stringify([j.status, j.progress, j.stage, j.title, j.error, j.campaign, j.metrics?.eta_sec, S.sel?.size || 0, (j.clips || []).map(c => [c.id, c.status, c.stage, c.render_sec, c.speed_x, c.progress, c.title, c.score, c.file, c.published])]);
     if (!sig || el.dataset.sig !== sig) {
       putJob(el, j);
       if (sig) el.dataset.sig = sig;
