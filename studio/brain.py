@@ -1095,7 +1095,7 @@ def listen(audio: tuple, pcm, dur: float, a: float, b: float, min_len: int, max_
 FIX_SCHEMA = {"type": "ARRAY", "items": {"type": "STRING"}}
 # Languages written in Latin letters keep the words that were said, in their own spelling (the caption fonts draw
 # them); Hindi and Urdu keep theirs too, in Roman letters (Hinglish). Every other language becomes English captions.
-KEEP_LANGS = ("en", "hi", "ur", "es", "pt", "fr", "de", "it", "nl", "pl", "tr", "ro", "sv", "no", "nb", "da", "fi", "cs", "sk", "hu",
+KEEP_LANGS = ("en", "hi", "ur", "hinglish", "rom", "es", "pt", "fr", "de", "it", "nl", "pl", "tr", "ro", "sv", "no", "nb", "da", "fi", "cs", "sk", "hu",
               "id", "ms", "tl", "ca", "hr", "sl", "et", "lv", "lt", "sq", "sw", "af", "eu", "gl", "is", "ga", "cy")
 
 
@@ -1163,6 +1163,8 @@ def translate_captions(words: list, lang: str, title: str = "", hook: str = "") 
     """(words, heading) in the caption language picked. The AI reads the whole clip, then translates it line by line
     by meaning (never word by word); each translated line is shown exactly while its original line is said, its
     words spread over that time. Raises if the AI cannot do it (the captions then stay as they were)."""
+    if (lang or "").lower() in ("hinglish", "rom"):
+        lang = "rom"
     name = CAP_LANGS.get(lang)
     lines = make_lines(words)
     if not name or not lines:
@@ -1244,7 +1246,7 @@ def _fix_caption_words(words: list, title: str = "", lang: str = "") -> list:
         return words
     # The Hindi and Urdu rule is only given for those videos. On an English video it is one more thing a small
     # model can get wrong (turning English into something else).
-    hindi = (lang or "").lower().startswith(("hi", "ur")) or any(roman.needs_roman(w["w"]) for w in words)
+    hindi = (lang or "").lower().startswith(("hi", "ur", "rom")) or looks_hinglish(words) or any(roman.needs_roman(w["w"]) for w in words)
     hinglish = ("If a word is Hindi or Urdu (in Devanagari or Urdu script, or already "
                 "in Roman letters), write that same word in Roman letters the way people type Hindi in chats (Hinglish): "
                 "'चूना' -> 'choona', 'जो' -> 'jo', 'उसको' -> 'usko', 'یار' -> 'yaar', 'کیا' -> 'kya'. Never translate it into "
