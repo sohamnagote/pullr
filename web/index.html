@@ -3613,21 +3613,21 @@ const clock = t => new Date(t * 1000).toLocaleString([], {weekday:"short", hour:
 const when = t => new Date(t * 1000).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"});
 const opts = (map, val) => Object.entries(map).map(([k, v]) => `<option value="${esc(k)}"${String(k) === String(val) ? " selected" : ""}>${esc(v)}</option>`).join("");
 
-S.conn ||= { state: "Running", failures: 0, lastError: "", timer: 0 };
+const _conn = { state: "Running", failures: 0, lastError: "", timer: 0 };
 function renderBackendBanner() {
   const b = $("#backendBanner");
   if (!b) return;
-  if (S.conn.state === "Running") {
+  if (_conn.state === "Running") {
     b.hidden = true;
     b.innerHTML = "";
     return;
   }
-  const unavail = S.conn.state === "Unavailable";
+  const unavail = _conn.state === "Unavailable";
   b.hidden = false;
   b.innerHTML = `<div class="card" style="padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border:1px solid ${unavail ? "var(--bad)" : "var(--warn)"};background:${unavail ? "rgba(255,69,58,0.10)" : "rgba(255,159,10,0.10)"}">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-      <span class="pill ${unavail ? "bad" : "brand"}">${esc(S.conn.state)}</span>
-      <span><b>${unavail ? "PULLR backend unavailable." : "Backend connection degraded — reconnecting…"}</b> <small class="sub">${esc(S.conn.lastError || "Waiting for local server on 127.0.0.1")}</small></span>
+      <span class="pill ${unavail ? "bad" : "brand"}">${esc(_conn.state)}</span>
+      <span><b>${unavail ? "PULLR backend unavailable." : "Backend connection degraded — reconnecting…"}</b> <small class="sub">${esc(_conn.lastError || "Waiting for local server on 127.0.0.1")}</small></span>
     </div>
     <div class="row" style="gap:8px">
       <button type="button" class="btn sm" onclick="probeBackendNow()">Retry</button>
@@ -3647,25 +3647,25 @@ async function probeBackendNow() {
   return false;
 }
 function setConnState(ok, errMsg = "") {
-  const wasBad = S.conn.state !== "Running";
+  const wasBad = _conn.state !== "Running";
   if (ok) {
-    S.conn.failures = 0;
-    S.conn.lastError = "";
-    S.conn.state = "Running";
-    if (S.conn.timer) { clearTimeout(S.conn.timer); S.conn.timer = 0; }
+    _conn.failures = 0;
+    _conn.lastError = "";
+    _conn.state = "Running";
+    if (_conn.timer) { clearTimeout(_conn.timer); _conn.timer = 0; }
     renderBackendBanner();
     if (wasBad) toast("Backend reconnected.", "ok");
     return;
   }
-  S.conn.failures = (S.conn.failures || 0) + 1;
-  S.conn.lastError = String(errMsg || "Connection failed");
-  S.conn.state = S.conn.failures >= 2 ? "Unavailable" : "Degraded";
+  _conn.failures = (_conn.failures || 0) + 1;
+  _conn.lastError = String(errMsg || "Connection failed");
+  _conn.state = _conn.failures >= 2 ? "Unavailable" : "Degraded";
   renderBackendBanner();
-  if (!S.conn.timer) {
-    S.conn.timer = setTimeout(async () => {
-      S.conn.timer = 0;
+  if (!_conn.timer) {
+    _conn.timer = setTimeout(async () => {
+      _conn.timer = 0;
       const recovered = await probeBackendNow();
-      if (!recovered && S.conn.state !== "Running") setConnState(false, S.conn.lastError);
+      if (!recovered && _conn.state !== "Running") setConnState(false, _conn.lastError);
     }, 2200);
   }
 }
