@@ -602,6 +602,40 @@ def retry_batch(uid: str, bid: str) -> Optional[dict]:
     return get_batch(uid, bid)
 
 
+def delete_batch(uid: str, bid: str, delete_jobs: bool = False) -> bool:
+    """Delete a bulk batch (and optionally its jobs), cancelling any active items first."""
+    from . import jobs
+    with db.engine.connect() as c:
+        row = c.execute(
+            sa.select(db.bulk_batches.c.id).where(
+                db.bulk_batches.c.id == bid,
+                db.bulk_batches.c.user_id == uid,
+            )
+        ).fetchone()
+        if not row:
+            return False
+        items = c.execute(
+            sa.select(db.bulk_batch_items.c.job_id).where(db.bulk_batch_items.c.batch_id == bid)
+        ).fetchall()
+    for r in items:
+        jid = r._mapping.get("job_id")
+        if not jid:
+            continue
+        try:
+            jobs.cancel(jid)
+        except Exception:
+            pass
+        if delete_jobs:
+            try:
+                jobs.delete(jid)
+            except Exception:
+                pass
+    with db.engine.begin() as c:
+        c.execute(db.bulk_batch_items.delete().where(db.bulk_batch_items.c.batch_id == bid))
+        c.execute(db.bulk_batches.delete().where(db.bulk_batches.c.id == bid, db.bulk_batches.c.user_id == uid))
+    return True
+
+
 def recover_pending_batches():
     """On server startup, recover any unfinished bulk batch items whose jobs were interrupted."""
     from . import ctx, jobs

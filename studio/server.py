@@ -3500,6 +3500,15 @@ def bulk_retry_batch_endpoint(bid: str):
     return {"ok": True, "batch": b}
 
 
+@app.delete("/api/bulk/batches/{bid}")
+def bulk_delete_batch_endpoint(bid: str, delete_jobs: int = 0):
+    from . import bulk
+    if not bulk.delete_batch(ctx.uid(), bid, delete_jobs=bool(delete_jobs)):
+        raise HTTPException(404, "Bulk batch not found")
+    ctx.bump()
+    return {"ok": True}
+
+
 @app.put("/api/jobs/{jid}/clips/{cid}/social-captions")
 def save_clip_social_captions_endpoint(jid: str, cid: str, body: dict = Body(...)):
     job = _job_or_404(jid)

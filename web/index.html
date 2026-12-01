@@ -10614,6 +10614,7 @@ function drawBulkBatches() {
           ${b.status === "paused" ? `<button type="button" class="btn sm primary" data-act="bulkresume" data-id="${esc(b.id)}">${ic("play")}Resume</button>` : ""}
           ${b.failed > 0 || b.cancelled > 0 ? `<button type="button" class="btn sm" data-act="bulkretry" data-id="${esc(b.id)}">${ic("refresh")}Retry Failed</button>` : ""}
           ${b.queued > 0 || b.processing > 0 ? `<button type="button" class="btn sm danger" data-act="bulkcancel" data-id="${esc(b.id)}">Cancel Remaining</button>` : ""}
+          <button type="button" class="btn sm ghost" data-act="bulkdelete" data-id="${esc(b.id)}">${ic("trash")}Delete</button>
         </div>
       </div>
       <div class="bar" style="height:6px;margin:10px 0"><i style="width:${Math.round((b.progress || 0) * 100)}%"></i></div>
@@ -11010,6 +11011,13 @@ document.addEventListener("click", async e => {
     if (a === "bulkresume") { await send(`/api/bulk/batches/${encodeURIComponent(actEl.dataset.id)}/resume`, {}); await loadBulkBatches(); return; }
     if (a === "bulkcancel") { await send(`/api/bulk/batches/${encodeURIComponent(actEl.dataset.id)}/cancel`, {}); await loadBulkBatches(); toast("Remaining queued items cancelled.", "ok"); return; }
     if (a === "bulkretry") { await send(`/api/bulk/batches/${encodeURIComponent(actEl.dataset.id)}/retry`, {}); await loadBulkBatches(); toast("Retrying failed items.", "ok"); return; }
+    if (a === "bulkdelete") {
+      if (!(await ask("Delete this bulk batch?", "Removes this batch from Bulk Batches. Generated clips and videos stay in Projects unless deleted separately.", "Delete Batch", true))) return;
+      await api(`/api/bulk/batches/${encodeURIComponent(actEl.dataset.id)}`, {method: "DELETE"});
+      await loadBulkBatches();
+      toast("Bulk batch deleted.", "ok");
+      return;
+    }
     if (a === "srcfilter") { S.srcFilter = actEl.dataset.f || "all"; drawSources(); return; }
     if (a === "opensrc") { go("sources"); return; }
     if (a === "viewsrcclips") { go("library"); setTimeout(() => { const el = document.querySelector(`[data-job="${CSS.escape(actEl.dataset.jid || "")}"]`); el?.scrollIntoView({behavior: "smooth", block: "start"}); }, 250); return; }
