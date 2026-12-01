@@ -3647,26 +3647,26 @@ async function probeBackendNow() {
   return false;
 }
 function setConnState(ok, errMsg = "") {
-  const wasBad = _conn.state !== "Running";
+  const wasUnavailable = _conn.state === "Unavailable";
   if (ok) {
     _conn.failures = 0;
     _conn.lastError = "";
     _conn.state = "Running";
     if (_conn.timer) { clearTimeout(_conn.timer); _conn.timer = 0; }
     renderBackendBanner();
-    if (wasBad) toast("Backend reconnected.", "ok");
+    if (wasUnavailable) toast("Backend reconnected.", "ok");
     return;
   }
   _conn.failures = (_conn.failures || 0) + 1;
   _conn.lastError = String(errMsg || "Connection failed");
-  _conn.state = _conn.failures >= 2 ? "Unavailable" : "Degraded";
-  renderBackendBanner();
+  _conn.state = _conn.failures >= 3 ? "Unavailable" : "Degraded";
+  if (_conn.state === "Unavailable") renderBackendBanner();
   if (!_conn.timer) {
     _conn.timer = setTimeout(async () => {
       _conn.timer = 0;
       const recovered = await probeBackendNow();
       if (!recovered && _conn.state !== "Running") setConnState(false, _conn.lastError);
-    }, 2200);
+    }, 3000);
   }
 }
 
