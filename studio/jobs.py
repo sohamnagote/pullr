@@ -764,7 +764,7 @@ def regenerate_clip_subtitles(jid: str, cid: str, lang: str = "", script: str = 
             raw, _ = brain.translate_captions(raw, tl, job.get("title") or "", "")
         except Exception:
             pass
-    elif raw and sc != "devanagari" and (tl == "rom" or (job.get("lang") or "") in ("hi", "ur", "hinglish")):
+    elif raw and sc != "devanagari" and (tl == "rom" or (job.get("lang") or "") in ("auto", "hi", "mr", "marathi", "ur", "hinglish")):
         raw = roman.words(raw)
     snapshot_clip(jid, cid, label="Regenerate subtitles")
     clip["custom_words"] = raw
@@ -1199,7 +1199,7 @@ def render_one(job, clip, words):
         spoken = ((heard or {}).get("lang") or job.get("lang") or "").split("-")[0]
         # Hindi or Urdu speech already comes out in Roman letters (Hinglish): nothing to do for Hinglish, and the
         # words are written again in their own script for Urdu or Hindi
-        if tl and raw and not (tl in ("rom", "hinglish") and spoken in ("hi", "ur", "hinglish", "rom")) and (spoken != tl or tl in ("hi", "ur")):
+        if tl and raw and not (tl in ("rom", "hinglish") and spoken in ("hi", "mr", "ur", "hinglish", "rom", "auto")) and (spoken != tl or tl in ("hi", "ur")):
             tkey = span + [tl]
             if clip.get("trans_for") == tkey and clip.get("trans_words"):
                 raw = clip["trans_words"]
@@ -1330,7 +1330,7 @@ def _caption_words(job, clip, words, off):
     output_lang = (opts.get("output_lang") or job.get("output_lang") or "original").lower()
 
     if script == "auto":
-        target_script = "roman" if lang in ("en", "hinglish") else "devanagari"
+        target_script = "roman" if lang in ("auto", "en", "hinglish", "mr", "marathi") else "devanagari"
     else:
         target_script = script
 

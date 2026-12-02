@@ -70,7 +70,11 @@ _WORDS = {
     "व्हाट": "what", "अबाउट": "about", "देयर": "there", "आर": "are", "सो": "so",
     "मेनी": "many", "मीन": "mean", "कैन": "can", "यूज": "use", "देम": "them",
     "एंड": "and", "यूजिंग": "using", "दैट": "that", "दिस": "this", "विद": "with",
-    "फॉर": "for", "फ्रॉम": "from", "बाय": "by", "इन": "in", "ऑन": "on", "एट": "at"
+    "फॉर": "for", "फ्रॉम": "from", "बाय": "by", "इन": "in", "ऑन": "on", "एट": "at",
+    "तुमच्या": "tumchya", "तुम्ही": "tumhi", "किती": "kiti", "पैसे": "paise", "समजेल": "samjel",
+    "आहे": "aahe", "आहेत": "aahet", "नाही": "naahi", "काय": "kaay", "कसे": "kase",
+    "होते": "hote", "करू": "karu", "म्हणजे": "mhanje", "पण": "pan", "आणि": "aani",
+    "कोणता": "konta", "नंबर": "number", "मध्ये": "madhye", "मला": "mala", "तुला": "tula"
 }
 DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 OTHER_SCRIPT = re.compile(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")   # Urdu / Arabic letters

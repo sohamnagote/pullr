@@ -23,7 +23,7 @@ DEFAULTS = {"name": "", "channel": "", "style": "bounce", "layout": "blur", "cap
             "trigger_words": "clip that, clip it",
             "autopost": False, "accounts": [], "post_min_score": 75, "post_gap_min": 45, "daily_cap": 6,
             "privacy": "public", "post_footer": "", "rate_per_1k": 0.0, "channels": {},
-            "lang": "en",    # the language this creator speaks: picks the speech model, for live recordings too
+            "lang": "auto",    # the language this creator speaks: picks the speech model, for live recordings too
             # `campaigns` is every campaign this creator is clipped for (add_campaign and friends below). Each has
             # its own logo, small text, hashtags and colour. `campaign_use` is the one new videos and recordings
             # belong to ("" for none); its name, link and pay are also kept in campaign_name, campaign_url, rate_per_1k.

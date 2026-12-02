@@ -3431,38 +3431,46 @@ textarea.cpg-in{height:auto;padding:8px 12px;resize:vertical}.cpg-in:focus{borde
 /* the cam's picture fills its box a hair past the edge, so no gap shows between it and a rounded edge or border */
 .tp9-cam.real video,.tp9-cam.real img{inset:-2%;width:104%;height:104%}
 /* ============================================================ Unified Button & Alignment System */
-.btn{height:36px;padding:0 14px;font-size:13.5px;line-height:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;flex-shrink:0}
+.btn{height:36px;padding:0 14px;font-size:13.5px;line-height:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;flex-shrink:0;box-sizing:border-box;vertical-align:middle}
+.btn svg{width:15px;height:15px;flex-shrink:0;display:block}
 .btn.sm{height:32px;padding:0 11px;font-size:12.5px;gap:6px}
+.btn.sm svg{width:14px;height:14px}
 .btn.lg{height:42px;padding:0 20px;font-size:14.5px}
 .btn.icon{width:36px;height:36px;padding:0;flex:0 0 36px}
 .btn.sm.icon{width:32px;height:32px;padding:0;flex:0 0 32px}
-.btn svg,.chip svg,.perf-badge svg,.tabbtn svg{flex-shrink:0;display:block}
-.chip{height:36px;padding:0 13px;font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;flex-shrink:0}
-.chip.sm{height:26px;padding:0 9px;font-size:11.5px;border-radius:7px}
-.row{display:flex;align-items:center;gap:8px}
+.chip svg,.perf-badge svg,.tabbtn svg,.pick-btn svg{width:15px;height:15px;flex-shrink:0;display:block}
+.chip{height:36px;padding:0 13px;font-size:13px;line-height:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;flex-shrink:0;box-sizing:border-box;vertical-align:middle}
+.chip.sm{height:28px;padding:0 10px;font-size:11.5px;border-radius:7px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .topbar #actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .topbar #actions>.perf-badge,.topbar #actions>.apps-bar,.topbar #actions>.btn{height:36px;margin:0}
-.perf-badge{height:36px;padding:0 12px;font-size:12.5px;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0}
+.perf-badge{height:36px;padding:0 12px;font-size:12.5px;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;box-sizing:border-box}
 .composer-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 12px 12px}
-.composer-bar .chip,.composer-bar .pick-btn,.composer-bar .btn{height:36px}
+.composer-bar .chip,.composer-bar .pick-btn,.composer-bar .btn{height:36px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;line-height:1}
 .composer-bar .chip-ic{width:36px;height:36px;padding:0;flex:0 0 36px;margin-left:auto}
-.composer-bar #goBtn{height:36px;padding:0 16px;margin-left:0}
-.composer-bar .chip-ic+#goBtn{margin-left:0}
+.composer-bar #goBtn,.composer-bar #bulkGoBtn{height:36px;padding:0 16px;margin-left:0}
+.composer-bar .chip-ic+#goBtn,.composer-bar .chip-ic+#bulkGoBtn{margin-left:0}
 .job-head{align-items:center;gap:12px}
 .job-head .row{flex-wrap:nowrap;gap:6px;align-items:center;flex-shrink:0}
 .job-campbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .job-campbar input{height:34px;box-sizing:border-box}
 .job-campbar .btn{height:34px;padding:0 13px;flex-shrink:0}
 .clip-foot{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:auto;padding-top:8px;min-width:0}
-.clip-foot .selck{width:30px;height:30px;flex:0 0 30px}
-.clip-foot .btn.icon{width:30px;height:30px;padding:0;flex:0 0 30px}
-.clip-foot .btn:not(.icon){height:30px;padding:0 10px;font-size:12px;gap:5px;white-space:nowrap}
+.clip-foot .selck{width:32px;height:32px;flex:0 0 32px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
+.clip-foot .btn.icon{width:32px;height:32px;padding:0;flex:0 0 32px}
+.clip-foot .btn:not(.icon){height:32px;padding:0 11px;font-size:12.5px;gap:5px;white-space:nowrap}
+.clip-foot .btn:not(.icon) svg{width:14px;height:14px}
 .clip-foot .btn.primary{margin-left:auto}
+.seg{align-items:stretch}
+.seg button{min-height:36px;justify-content:center;line-height:1.2;box-sizing:border-box}
 .ce3-f .seg,.ce2-when.seg{padding:3px;gap:4px;align-items:center}
-.ce3-f .seg button,.ce2-when.seg button{height:28px;padding:0 12px;flex-direction:row;gap:6px;justify-content:center}
+.ce3-f .seg button,.ce2-when.seg button{height:30px;min-height:30px;padding:0 12px;flex-direction:row;gap:6px;justify-content:center;line-height:1}
+.dlg-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.dlg-foot .btn{height:36px;min-width:84px}
+.speech-row .btn{height:34px;padding:0 14px;flex-shrink:0}
 .ce-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .ce-foot .btn{height:34px}
-#clipTranscript .chip.sm{height:26px;padding:0 8px;font-size:11px;border-radius:7px}
+#clipTranscript .chip.sm{height:28px;padding:0 9px;font-size:11.5px;border-radius:7px}
 
 /* ============================================================ Studio Tabs, Compliance, Mixer & Mobile UI */
 .ce-tabs-bar{display:flex;gap:6px;flex-wrap:wrap;padding:6px;border-radius:12px;background:var(--muted);border:1px solid var(--line);margin-bottom:12px}
@@ -4953,7 +4961,7 @@ function drawAdd(variant) {
     </div>
     <p class="hq-note" id="hqnote" hidden>${ic("bolt")}This style zooms in, so its clips are fetched in high quality. They take a little longer.</p>
     ${c ? "" : `<div class="composer-opts" inert><div class="og">
-      ${langSeg(c?.lang || "en")}
+      ${langSeg(c?.lang || "auto")}
       <div class="ob wide"><div class="ot">Clips</div><div class="nsteps">
         ${stepper("o_max", "How many", cr?.max_clips ?? 6, 1, 20, 1, "")}
         ${stepper("o_min", "Shortest", cr?.min_len ?? 15, 5, 120, 5, "s")}
@@ -5807,7 +5815,7 @@ function drawCreatorForm() {
   box.innerHTML = `<div class="card"><h2>Their stream</h2>
       <div class="chans">${channelRows(c)}</div>
       <div class="fields" style="margin-top:14px"><label class="sw span"><input type="checkbox" data-k="auto_watch" ${c.auto_watch ? "checked" : ""}><span>Record automatically when they go live<small>Checks straight away, then every two minutes.</small></span></label>
-        <label class="f">Language they speak<select data-k="lang">${opts(Object.fromEntries(Object.keys(speechLangs()).map(k => [k, langName(k)])), c.lang || "en")}</select><small class="sub" style="font-weight:400">Used for live recordings and as the choice for their videos.${(c.lang && c.lang !== "en" && speechLangs()[c.lang]?.state !== "ready") ? " Its speech model isn't added yet: see Settings → Speech models." : ""}</small></label></div></div>
+        <label class="f">Language they speak<select data-k="lang">${opts(Object.fromEntries(Object.keys(speechLangs()).map(k => [k, langName(k)])), c.lang || "auto")}</select><small class="sub" style="font-weight:400">Used for live recordings and as the choice for their videos.${(c.lang && !["auto", "en"].includes(c.lang) && speechLangs()[c.lang]?.state !== "ready") ? " Its speech model isn't added yet: see Settings → Speech models." : ""}</small></label></div></div>
     <div class="card"><h2>How the AI decides</h2><p class="help">Two separate AI checks. The words judge reads only what was said. The reaction judge sees only how loud the streamer got and how busy chat was, never the words.</p>
       <div class="fields">
         <label class="f">Check the live stream every<select data-k="ai_every_min">${opts({1:"1 minute", 2:"2 minutes", 3:"3 minutes", 5:"5 minutes", 10:"10 minutes"}, c.ai_every_min || 1)}</select><small class="sub" id="costhint" style="font-weight:400">${costHint(c.ai_every_min)}</small></label>
