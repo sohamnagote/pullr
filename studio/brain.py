@@ -1095,7 +1095,7 @@ def listen(audio: tuple, pcm, dur: float, a: float, b: float, min_len: int, max_
 FIX_SCHEMA = {"type": "ARRAY", "items": {"type": "STRING"}}
 # Languages written in Latin letters keep the words that were said, in their own spelling (the caption fonts draw
 # them); Hindi and Urdu keep theirs too, in Roman letters (Hinglish). Every other language becomes English captions.
-KEEP_LANGS = ("en", "hi", "ur", "hinglish", "rom", "es", "pt", "fr", "de", "it", "nl", "pl", "tr", "ro", "sv", "no", "nb", "da", "fi", "cs", "sk", "hu",
+KEEP_LANGS = ("auto", "en", "hi", "ur", "hinglish", "rom", "es", "pt", "fr", "de", "it", "nl", "pl", "tr", "ro", "sv", "no", "nb", "da", "fi", "cs", "sk", "hu",
               "id", "ms", "tl", "ca", "hr", "sl", "et", "lv", "lt", "sq", "sw", "af", "eu", "gl", "is", "ga", "cy")
 
 
