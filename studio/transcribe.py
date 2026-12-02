@@ -350,8 +350,8 @@ def transcribe(audio: np.ndarray, on_progress=None, lang: str = fetch_model.DEFA
         except Exception as e:
             if "cancelled" in str(e).lower():
                 raise
-            # If whisper fails on an english/arabic video, fall back cleanly to sherpa
-            if fetch_model.known(lang):
+            # If whisper fails on an english/arabic video, fall back cleanly to sherpa ONLY if its ONNX model exists
+            if fetch_model.known(lang) and fetch_model.ready(lang):
                 pass
             else:
                 raise

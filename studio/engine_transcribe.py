@@ -549,8 +549,8 @@ def transcribe_whisper(
     from . import roman
     script_pref = str((settings or {}).get("script", "auto")).lower()
     
-    # 1. HINGLISH MODE: Roman script by default (English spelling preserved, Hindi in Roman Hindi)
-    if lang in ("hinglish", "code-switch") or script_pref == "roman":
+    # 1. HINGLISH / AUTO MODE: Roman script by default (English spelling preserved, Hindi in Roman Hindi)
+    if lang in ("auto", "hinglish", "code-switch") and script_pref != "devanagari" or script_pref == "roman":
         for w in words:
             if roman.needs_roman(w.get("w", "")):
                 w["w"] = roman.to_roman(w["w"])

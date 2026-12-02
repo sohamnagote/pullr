@@ -130,7 +130,7 @@ _cancelled_jobs: set = set()   # jids that have been requested to cancel
 
 DEFAULTS = {"max_clips": 6, "min_len": 15, "max_len": 60, "style": "bounce", "layout": "blur", "quality": 720,
             "range_start": None, "range_end": None, "captions": True, "hook_text": "", "description_text": "",
-            "lang": "en", "output_lang": "original", "script": "auto",   # lang: spoken language, output_lang: target language, script: roman/devanagari/auto
+            "lang": "auto", "output_lang": "original", "script": "auto",   # lang: spoken language, output_lang: target language, script: roman/devanagari/auto
             "template": "", "cap_lang": "", "dual_lang": "", "watermark": "",
             "outro_text": "", "campaign_req": "",
             "orig_vol": 1.0, "music_vol": 0.18}
@@ -1763,7 +1763,12 @@ def _run_job(job):
         _set(job, status="running", stage="Reusing cached video & transcript", progress=0.05, error=None, clips=[], done_blocks=0)
     else:
         _set(job, status="running", stage="Getting the audio", progress=0.03, error=None, clips=[], ai={}, done_blocks=0)
-    speech = o.get("lang") if fetch_model.known(o.get("lang")) else fetch_model.DEFAULT   # the language spoken
+    speech = o.get("lang") if fetch_model.known(o.get("lang")) else "auto"   # the language spoken
+    if speech == "en":
+        title_str = f"{job.get('title') or ''} {src.get('name') or ''}"
+        title_toks = [{"w": t} for t in title_str.split()]
+        if brain.looks_hinglish(title_toks) or any(roman.needs_roman(t["w"]) for t in title_toks):
+            speech = "hinglish"
     if not forcing and not cached_words:
         if speech == fetch_model.DEFAULT and not transcribe.model_ready() and not transcribe.REMOTE:
             _set(job, stage="Getting the speech model (one time, about 480 MB)")

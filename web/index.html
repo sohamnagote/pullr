@@ -4987,8 +4987,8 @@ const LANG_NATIVE = {ar:"العربية"};
 const speechLangs = () => S.status.speech || {en:{label:"English", state:"ready", size_mb:0}};
 const langName = k => { const m = speechLangs()[k]; return m ? m.label + (LANG_NATIVE[k] ? " · " + LANG_NATIVE[k] : "") : k; };
 function langSeg(val, scriptVal) {
-  const L = speechLangs(); if (!L[val]) val = "en";
-  if (!scriptVal) scriptVal = val === "en" || val === "hinglish" ? "roman" : (val === "hi" || val === "mr" ? "devanagari" : "auto");
+  const L = speechLangs(); if (!L[val]) val = L.auto ? "auto" : "en";
+  if (!scriptVal) scriptVal = val === "en" || val === "hinglish" || val === "auto" ? "roman" : (val === "hi" || val === "mr" ? "devanagari" : "auto");
   return `<div class="ob"><div class="ot">Spoken language & script</div><input type="hidden" id="o_lang" value="${esc(val)}">
     <div class="seg" role="group" aria-label="Spoken language">${Object.entries(L).map(([k, m]) =>
     `<button type="button" data-seg="o_lang" data-v="${esc(k)}" aria-pressed="${k === val}">${esc(langName(k))}<small>${k === "en" ? "English (Latin)" : k === "hinglish" ? "Roman Hinglish" : m.state === "ready" ? "Ready" : m.state === "downloading" ? "Downloading" : `Adds ${esc(m.size_mb)} MB once`}</small></button>`).join("")}</div>
@@ -5012,7 +5012,7 @@ function setLang(v) {   // when the creator is changed in the add bar, their lan
     else sc.value = "auto";
   }
 }
-document.addEventListener("change", e => { if (e.target.id === "o_creator") setLang(S.creators.find(x => x.id === e.target.value)?.lang || "en"); });
+document.addEventListener("change", e => { if (e.target.id === "o_creator") setLang(S.creators.find(x => x.id === e.target.value)?.lang || "auto"); });
 const CAP_LOOK = {
   bounce: {font:"'Archivo Black'", hl:"#FFFF00", up:true},
   hype: {font:"Anton", hl:"#FF3C3C", up:true},
@@ -5394,7 +5394,7 @@ async function makeClipsRun() {
     $("#url")?.focus();
     return;
   }
-  const lang = $("#o_lang")?.value || "en", sp = speechLangs()[lang];
+  const lang = $("#o_lang")?.value || "auto", sp = speechLangs()[lang];
   if (sp && sp.state === "missing" && A.langOk !== lang) return langNote(A, lang);
   $("#langnote")?.remove();
   A.busy = true; drawAtt();
@@ -10991,7 +10991,7 @@ document.addEventListener("click", async e => {
       S.bulk.submitting = true;
       drawAdd(S.view === "overview" ? "hero" : "compact");
       try {
-        const opts = typeof addOptions === "function" ? addOptions() : { max_clips: Number($("#o_max")?.value || 6), min_len: Number($("#o_min")?.value || 15), max_len: Number($("#o_maxlen")?.value || 60), captions: $("#o_captions")?.checked !== false, lang: $("#o_lang")?.value || "en" };
+        const opts = typeof addOptions === "function" ? addOptions() : { max_clips: Number($("#o_max")?.value || 6), min_len: Number($("#o_min")?.value || 15), max_len: Number($("#o_maxlen")?.value || 60), captions: $("#o_captions")?.checked !== false, lang: $("#o_lang")?.value || "auto" };
         await send("/api/bulk/batches", {
           items: eligible,
           options: opts,
