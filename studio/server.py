@@ -617,16 +617,19 @@ def update_get(request: Request):
 
 
 @app.get("/healthz")
-def healthz(request: Request):
+def healthz(request: Request, after_alert: int = 0):
     with db.engine.connect() as c:
         c.execute(sa.text("select 1"))
     # From inside the server only (no proxy in between): what is running, so a restart is never done blind. Loading
     # the job files in another process can't tell: it reads every live recording as already paused.
     if request.client and request.client.host in ("127.0.0.1", "::1") and not request.headers.get("x-forwarded-for"):
+        from . import notices
         busy = [j for j in jobs.all_jobs() if j["status"] in ("queued", "running")]
+        alert_seq, alert_items = notices.poll_desktop(after_alert)
         return {"ok": True, "app": "pullr", "state": "Running", "pid": os.getpid(), "port": config.PORT,
                 "live": len(live.active()), "videos": len(busy),
-                "clips_waiting": sum(1 for j in jobs.all_jobs() for k in j.get("clips", []) if k.get("status") in ("queued", "rendering"))}
+                "clips_waiting": sum(1 for j in jobs.all_jobs() for k in j.get("clips", []) if k.get("status") in ("queued", "rendering")),
+                "alert_seq": alert_seq, "alerts": alert_items}
     return {"ok": True, "app": "pullr", "state": "Running"}
 
 
@@ -3604,6 +3607,20 @@ def split_clip_route(jid: str, cid: str, body: dict = Body(...)):
         return {"ok": True, "clip": c1, "part2": c2, "job": jobs.public(job)}
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e))
+
+
+@app.get("/api/dedup")
+def list_dedup_fingerprints():
+    from . import dedup
+    return {"items": dedup.list_fingerprints(ctx.uid())}
+
+
+@app.delete("/api/dedup/{fid}")
+def delete_dedup_fingerprint(fid: str):
+    from . import dedup
+    if not dedup.delete_fingerprint(ctx.uid(), fid):
+        raise HTTPException(404, "Fingerprint not found")
+    return {"ok": True}
 
 
 # ================================================================ Structured Campaign Requirements & Compliance (Part 3)

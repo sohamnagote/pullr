@@ -1057,19 +1057,26 @@ FONTS = {"Poppins ExtraBold": "Poppins-ExtraBold.ttf", "Poppins Black": "Poppins
          "Archivo Black": "ArchivoBlack-Regular.ttf", "Bebas Neue": "BebasNeue-Regular.ttf", "Bangers": "Bangers-Regular.ttf",
          "Luckiest Guy": "LuckiestGuy-Regular.ttf", "Lilita One": "LilitaOne-Regular.ttf", "Titan One": "TitanOne-Regular.ttf",
          "Permanent Marker": "PermanentMarker-Regular.ttf", "Righteous": "Righteous-Regular.ttf"}
-# how the word being said stands out: grows in its colour, sits in a box of that colour, the said words fill with it, or nothing
-ANIMS = {"pop": "Pop", "box": "Box", "fill": "Fill", "none": "Plain"}
+# how the word being said stands out: pop, bounce overshoot, karaoke glow, box highlight, fill, or plain
+ANIMS = {"pop": "Pop", "bounce": "Bounce-Pop", "karaoke": "Karaoke Glow", "box": "Box-Highlight", "fill": "Fill", "none": "Plain"}
 LAYOUTS = ("blur", "zoom", "crop", "left", "right", "fit", "split", "gameplay")
+HOOK_BANNERS = ("box", "pill", "ribbon", "tag")
+PROGRESS_POS = ("top", "bottom")
+PROGRESS_STYLES = ("solid", "gradient", "pill")
+BG_FX_STYLES = ("blur", "gradient", "aura", "dark")
 MAX_OWN = 30
 
 _CAP = {"show": True, "anim": "pop", "font": "Poppins ExtraBold", "color": "FFFFFF", "hi": "FFF000", "key": "FFFFFF", "outline": 7,
         "shadow": False, "size": 132, "per": 3, "upper": True, "pop": 112, "y": None, "bg": False, "bgc": "000000"}
-# the heading: its font, text colour, and the rounded box behind it (on or off, and its colour)
-_HOOK = {"show": True, "y": None, "font": "Poppins ExtraBold", "color": "0E1014", "bg": True, "bgc": "FFFFFF"}
+# the heading: its font, text colour, banner shape, and the rounded box behind it (on or off, and its colour)
+_HOOK = {"show": True, "y": None, "font": "Poppins ExtraBold", "color": "0E1014", "bg": True, "bgc": "FFFFFF", "banner": "box"}
+_PROGRESS = {"show": False, "pos": "bottom", "height": 8, "color": "FF8B33", "bg": "1C1E26", "glow": True, "style": "gradient"}
+_BG_FX = {"style": "blur", "c1": "0F172A", "c2": "7C2D12", "speed": 2}
 
 
-def _look(cap=None, layout="blur", hook=None, cam=None):
+def _look(cap=None, layout="blur", hook=None, cam=None, progress=None, bg_fx=None):
     return {"cap": {**_CAP, **(cap or {})}, "hook": {**_HOOK, **(hook or {})}, "layout": layout, "cam": cam,
+            "progress": {**_PROGRESS, **(progress or {})}, "bg_fx": {**_BG_FX, **(bg_fx or {})},
             "cam_src": None, "game_src": None}
 
 
@@ -1078,7 +1085,7 @@ LEGACY = {"bounce": {},
           "hype": {"font": "Anton", "size": 152, "hi": "FF3C3C", "key": "FFD700", "per": 2, "pop": 114},
           "clean": {"size": 100, "hi": "FFD76B", "outline": 5, "upper": False, "per": 4, "pop": 106}}
 LEGACY_NAMES = {"bounce": "Bounce", "hype": "Hype", "clean": "Clean"}
-LAYOUT_NAMES = {"blur": "Full + blur", "zoom": "Zoomed in", "crop": "Fill the screen", "left": "Fill, keep the left side",
+LAYOUT_NAMES = {"blur": "Full + blur", "zoom": "Zoomed in", "crop": "Fill screen · Smart speaker zoom", "left": "Fill, keep the left side",
                 "right": "Fill, keep the right side", "fit": "Full frame on black", "split": "Split screen (two people)",
                 "gameplay": "Gameplay + facecam in the corner"}
 
@@ -1095,6 +1102,40 @@ BUILTIN = [
                                                           "upper": False, "per": 5, "y": 76}, hook={"show": False})},
     {"id": "b-full", "name": "Full screen", "look": _look(LEGACY["hype"], layout="crop")},
     {"id": "b-cam", "name": "Cam on top", "look": _look(LEGACY["bounce"], layout="crop", cam={"x": 0, "y": 0, "w": 100, "h": 40})},
+    {"id": "b-podcast-pro", "name": "Podcast Pro", "look": _look(
+        {"anim": "karaoke", "font": "Poppins ExtraBold", "size": 124, "hi": "00F0FF", "key": "FFD166", "outline": 7, "shadow": True, "per": 3, "upper": True},
+        layout="crop",
+        hook={"show": True, "banner": "pill", "bg": True, "bgc": "FFFFFF", "color": "0E1014"},
+        progress={"show": True, "pos": "bottom", "height": 9, "color": "FF8B33", "bg": "1C1E26", "glow": True, "style": "gradient"},
+    )},
+    {"id": "b-reels-glow", "name": "Reels Karaoke Glow", "look": _look(
+        {"anim": "karaoke", "font": "Poppins Black", "size": 134, "hi": "FF2E63", "key": "FFE600", "outline": 6, "shadow": True, "per": 2, "upper": True},
+        layout="blur",
+        hook={"show": True, "banner": "tag", "bg": True, "bgc": "0E1014", "color": "FFFFFF"},
+        progress={"show": True, "pos": "bottom", "height": 8, "color": "FF2E63", "bg": "1A1C24", "glow": True, "style": "pill"},
+        bg_fx={"style": "aura", "c1": "1E1B4B", "c2": "831843", "speed": 2},
+    )},
+    {"id": "b-hook-ribbon", "name": "Hook Ribbon", "look": _look(
+        {"anim": "bounce", "font": "Anton", "size": 146, "hi": "FFE600", "key": "00F0FF", "outline": 8, "shadow": True, "per": 2, "upper": True, "pop": 116},
+        layout="blur",
+        hook={"show": True, "banner": "ribbon", "bg": True, "bgc": "FF3C3C", "color": "FFFFFF", "upper": True},
+        progress={"show": True, "pos": "top", "height": 10, "color": "FFE600", "bg": "14161D", "glow": True, "style": "gradient"},
+        bg_fx={"style": "gradient", "c1": "111827", "c2": "7C2D12", "speed": 2},
+    )},
+    {"id": "b-auracast", "name": "Aura Split", "look": _look(
+        {"anim": "box", "font": "Poppins Black", "size": 116, "hi": "7C3AED", "key": "FFFFFF", "outline": 0, "shadow": True, "per": 3, "y": 50},
+        layout="split",
+        hook={"show": True, "banner": "pill", "bg": True, "bgc": "14101E", "color": "FFFFFF"},
+        progress={"show": True, "pos": "bottom", "height": 8, "color": "A78BFA", "bg": "1E1B2E", "glow": True, "style": "gradient"},
+        bg_fx={"style": "aura", "c1": "312E81", "c2": "0F766E", "speed": 2},
+    )},
+    {"id": "b-neon-bar", "name": "Neon Progress", "look": _look(
+        {"anim": "pop", "font": "Archivo Black", "size": 142, "hi": "4ADE80", "key": "6BD7FF", "outline": 8, "shadow": True, "per": 2, "pop": 114},
+        layout="zoom",
+        hook={"show": True, "banner": "tag", "bg": True, "bgc": "0E1014", "color": "4ADE80", "upper": True},
+        progress={"show": True, "pos": "top", "height": 9, "color": "4ADE80", "bg": "141820", "glow": True, "style": "pill"},
+        bg_fx={"style": "gradient", "c1": "064E3B", "c2": "1E3A8A", "speed": 3},
+    )},
 ]
 DEFAULT_ID = "b-bounce"
 _BY_ID = {t["id"]: t for t in BUILTIN}
@@ -1141,17 +1182,36 @@ def clean_look(raw) -> dict:
            "bg": bool(c.get("bg")), "bgc": _hex(c.get("bgc"), _CAP["bgc"])}
     hook = {"show": bool(h.get("show", True)), "y": _pct(h.get("y")),
             "font": h.get("font") if h.get("font") in FONTS else _HOOK["font"], "color": _hex(h.get("color"), _HOOK["color"]),
-            "bg": bool(h.get("bg", True)), "bgc": _hex(h.get("bgc"), _HOOK["bgc"])}
+            "bg": bool(h.get("bg", True)), "bgc": _hex(h.get("bgc"), _HOOK["bgc"]),
+            "banner": h.get("banner") if h.get("banner") in HOOK_BANNERS else _HOOK["banner"]}
     hook["outline"] = _num(h.get("outline"), 0, 14, 0 if hook["bg"] else 6)     # a black edge round the letters
     hook["size"] = _num(h.get("size"), 60, 160, 96)                                # 96: the classic heading's size
     hook["upper"] = bool(h.get("upper"))
+    pr = raw.get("progress") if isinstance(raw.get("progress"), dict) else {}
+    progress = {
+        "show": bool(pr.get("show", _PROGRESS["show"])),
+        "pos": pr.get("pos") if pr.get("pos") in PROGRESS_POS else _PROGRESS["pos"],
+        "height": _num(pr.get("height"), 4, 20, _PROGRESS["height"]),
+        "color": _hex(pr.get("color"), _PROGRESS["color"]),
+        "bg": _hex(pr.get("bg"), _PROGRESS["bg"]),
+        "glow": bool(pr.get("glow", _PROGRESS["glow"])),
+        "style": pr.get("style") if pr.get("style") in PROGRESS_STYLES else _PROGRESS["style"],
+    }
+    bf = raw.get("bg_fx") if isinstance(raw.get("bg_fx"), dict) else {}
+    bg_fx = {
+        "style": bf.get("style") if bf.get("style") in BG_FX_STYLES else _BG_FX["style"],
+        "c1": _hex(bf.get("c1"), _BG_FX["c1"]),
+        "c2": _hex(bf.get("c2"), _BG_FX["c2"]),
+        "speed": _num(bf.get("speed"), 1, 5, _BG_FX["speed"]),
+    }
     from . import facecam
     # drawn by hand on the video (shares of its frame): where the cam is in the stream (None: found by AI), and the
     # part of the video to show (None: all of it)
     cs = raw.get("cam_style") if isinstance(raw.get("cam_style"), dict) else {}
     # the cam's look: rounded corners (radius as % of the box's shorter side: 50 is fully round), and a border
     cam_style = {"r": _num(cs.get("r"), 0, 50, 0), "bw": _num(cs.get("bw"), 0, 24, 0), "bc": _hex(cs.get("bc"), "FFFFFF")}
-    return {"cap": cap, "hook": hook, "cam": _cam(raw.get("cam")), "cam_style": cam_style, "cam_src": facecam.clean(raw.get("cam_src")),
+    return {"cap": cap, "hook": hook, "progress": progress, "bg_fx": bg_fx,
+            "cam": _cam(raw.get("cam")), "cam_style": cam_style, "cam_src": facecam.clean(raw.get("cam_src")),
             "game_src": facecam.clean(raw.get("game_src")),
             "layout": raw.get("layout") if raw.get("layout") in LAYOUTS else "blur"}
 

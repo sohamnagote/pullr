@@ -68,22 +68,60 @@ def save_custom_vocabulary(words: List[str], user_dir: Optional[Path] = None) ->
         logger.warning(f"Could not save custom vocabulary: {e}")
     return clean
 
+def resolve_best_model_size(requested: str = "auto") -> str:
+    """Pick the highest-accuracy locally available Faster-Whisper model compatible with current GPU/CPU."""
+    from . import config, performance
+    req = str(requested or "auto").strip().lower()
+    if req and req != "auto":
+        return req
+
+    whisper_dir = config.MODELS_DIR / "whisper"
+    hf_cache = Path(os.path.expanduser("~/.cache/huggingface/hub"))
+    caps = performance.probe_capabilities()
+    cuda_ok = bool(caps.get("cuda_ready"))
+
+    def _has_model(sz: str) -> bool:
+        pats = [f"models--*faster-whisper-{sz}*"]
+        if sz == "turbo":
+            pats.append("models--*whisper-large-v3-turbo*")
+        for base in (whisper_dir, hf_cache):
+            if not base.is_dir():
+                continue
+            for pat in pats:
+                for d in base.glob(pat):
+                    if any(d.rglob("model.bin")) or any(d.rglob("model.safetensors")):
+                        return True
+        return False
+
+    order = ("large-v3", "medium", "small", "base", "tiny") if cuda_ok else ("small", "base", "tiny")
+    for sz in order:
+        if _has_model(sz):
+            if cuda_ok:
+                dev, _comp, _why = performance.choose_whisper_device(sz, "int8_float16")
+                if dev == "cuda":
+                    return sz
+            else:
+                return sz
+    return "base"
+
+
 def get_transcription_settings() -> Dict[str, Any]:
     """Retrieve user configured transcription engine settings."""
     from . import config
     settings_file = config.DATA_DIR / "transcription_settings.json"
     defaults = {
         "engine": "whisper",       # "whisper" or "parakeet"
-        "model_size": "base",      # "tiny", "base", "small", "medium", "large-v3"
-        "beam_size": 3,
+        "model_size": "auto",      # "auto" (best GPU/CPU model on disk), "tiny", "base", "small", "medium", "large-v3"
+        "beam_size": 5,
         "vad_filter": True,
-        "vad_threshold": 0.5,
-        "vad_min_silence_duration_ms": 400,
-        "compute_type": "int8",
+        "vad_threshold": 0.32,     # sensitive threshold so fast/soft words are never clipped
+        "vad_min_silence_duration_ms": 180,
+        "compute_type": "int8_float16",
         "temperature": 0.0,
         "condition_on_previous_text": False,
-        "repetition_penalty": 1.15,
-        "no_speech_threshold": 0.6,
+        "repetition_penalty": 1.12,
+        "no_speech_threshold": 0.45,
+        "romanize_any": True,      # convert ANY spoken language cleanly into Roman English alphabets word-by-word
         "custom_vocabulary": []
     }
     if settings_file.is_file():
@@ -94,6 +132,7 @@ def get_transcription_settings() -> Dict[str, Any]:
             pass
     # Merge vocabulary
     defaults["custom_vocabulary"] = get_custom_vocabulary()
+    defaults["effective_model_size"] = resolve_best_model_size(defaults.get("model_size", "auto"))
     return defaults
 
 def save_transcription_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
@@ -102,16 +141,17 @@ def save_transcription_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
     settings_file = config.DATA_DIR / "transcription_settings.json"
     clean = {
         "engine": str(settings.get("engine", "whisper")).strip().lower(),
-        "model_size": str(settings.get("model_size", "base")).strip().lower(),
-        "beam_size": max(1, min(10, int(settings.get("beam_size", 3)))),
+        "model_size": str(settings.get("model_size", "auto")).strip().lower(),
+        "beam_size": max(1, min(10, int(settings.get("beam_size", 5)))),
         "vad_filter": bool(settings.get("vad_filter", True)),
-        "vad_threshold": float(settings.get("vad_threshold", 0.5)),
-        "vad_min_silence_duration_ms": int(settings.get("vad_min_silence_duration_ms", 400)),
-        "compute_type": str(settings.get("compute_type", "int8")),
+        "vad_threshold": max(0.1, min(0.95, float(settings.get("vad_threshold", 0.32)))),
+        "vad_min_silence_duration_ms": max(80, min(2000, int(settings.get("vad_min_silence_duration_ms", 180)))),
+        "compute_type": str(settings.get("compute_type", "int8_float16")),
         "temperature": float(settings.get("temperature", 0.0)),
         "condition_on_previous_text": bool(settings.get("condition_on_previous_text", False)),
-        "repetition_penalty": float(settings.get("repetition_penalty", 1.15)),
-        "no_speech_threshold": float(settings.get("no_speech_threshold", 0.6))
+        "repetition_penalty": float(settings.get("repetition_penalty", 1.12)),
+        "no_speech_threshold": max(0.1, min(0.95, float(settings.get("no_speech_threshold", 0.45)))),
+        "romanize_any": bool(settings.get("romanize_any", True)),
     }
     if "custom_vocabulary" in settings:
         save_custom_vocabulary(settings["custom_vocabulary"])
@@ -121,6 +161,7 @@ def save_transcription_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
     except Exception as e:
         logger.error(f"Failed to save transcription settings: {e}")
     clean["custom_vocabulary"] = get_custom_vocabulary()
+    clean["effective_model_size"] = resolve_best_model_size(clean["model_size"])
     return clean
 
 # Voice Activity Detection (VAD) on audio chunks
@@ -392,8 +433,8 @@ def transcribe_whisper(
     else:
         audio_f32 = np.copy(audio)
 
-    model_size = settings.get("model_size", "base")
-    model = get_whisper_model(model_size, settings.get("compute_type", "int8"))
+    model_size = resolve_best_model_size(settings.get("model_size", "auto"))
+    model = get_whisper_model(model_size, settings.get("compute_type", "int8_float16"))
     from . import performance
     limits = performance.concurrency_limits()
     performance.set_runtime(current_task=f"Transcribing audio ({model_size})")
@@ -427,17 +468,17 @@ def transcribe_whisper(
     initial_prompt = " ".join(initial_prompt_parts) if initial_prompt_parts else None
 
     vad_params = dict(
-        threshold=settings.get("vad_threshold", 0.5),
-        min_silence_duration_ms=settings.get("vad_min_silence_duration_ms", 400),
-        speech_pad_ms=250
+        threshold=settings.get("vad_threshold", 0.32),
+        min_silence_duration_ms=settings.get("vad_min_silence_duration_ms", 180),
+        speech_pad_ms=320
     )
 
     total_duration = len(audio_f32) / 16000.0
     use_vad = settings.get("vad_filter", True)
     batch_sz = int(limits.get("whisper_batch_size", 8)) if getattr(getattr(model, "model", None), "device", "cpu") == "cuda" else 1
-    beam = int(settings.get("beam_size", 3))
+    beam = int(settings.get("beam_size", 5))
     if performance.mode() == "max_throughput":
-        beam = min(beam, 2)
+        beam = min(beam, 3)
 
     def _run_decode(mdl):
         if use_vad and total_duration >= 10.0 and batch_sz > 1:
@@ -548,26 +589,20 @@ def transcribe_whisper(
     # Architectural Language & Script Normalization
     from . import roman
     script_pref = str((settings or {}).get("script", "auto")).lower()
-    
-    # 1. HINGLISH / AUTO / MARATHI (default Roman) MODE: English spelling preserved, Hindi/Marathi in Roman alphabets
-    if (lang in ("auto", "hinglish", "code-switch", "mr", "marathi") and script_pref != "devanagari") or script_pref == "roman":
+    romanize_any = bool((settings or {}).get("romanize_any", True))
+
+    # Exact word-by-word Roman English output across ANY detected language unless explicit Devanagari mode
+    force_roman = script_pref == "roman" or (script_pref != "devanagari" and (
+        romanize_any or lang in ("auto", "hinglish", "code-switch", "mr", "marathi", "en", "english")
+    ))
+    if force_roman:
         for w in words:
             if roman.needs_roman(w.get("w", "")):
                 w["w"] = roman.to_roman(w["w"])
-
-    # 2. ENGLISH MODE: Latin characters strictly enforced. No Devanagari characters allowed.
-    elif lang in ("en", "english"):
+    elif lang in ("hi", "hindi", "mr", "marathi") and script_pref == "roman":
         for w in words:
             if roman.needs_roman(w.get("w", "")):
                 w["w"] = roman.to_roman(w["w"])
-
-    # 3. HINDI (or explicit Devanagari) MODE:
-    # If explicit Roman script was requested, convert to Roman script; otherwise preserve Devanagari.
-    elif lang in ("hi", "hindi", "mr", "marathi"):
-        if script_pref == "roman":
-            for w in words:
-                if roman.needs_roman(w.get("w", "")):
-                    w["w"] = roman.to_roman(w["w"])
 
     return words
 

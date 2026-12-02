@@ -1208,13 +1208,12 @@ def translate_caption_words(words: list, lang: str = "", title: str = "") -> lis
     return done or words
 
 
-def english_captions(words: list, lang: str, title: str = "", youtube_english=None) -> list:
-    """Captions for a clip from the local transcript, when the AI could not listen to the clip itself (or the AI in
-    use can't listen at all): English and other languages written in Latin letters stay as they were said (tidied
-    by the AI), Hindi and Urdu become Roman letters (the same words), and any other language becomes English:
-    YouTube's own English captions first, then the AI. With neither, the words as heard, spelled in Roman letters."""
-    if not needs_translation(lang):
-        return fix_caption_words(words, title, lang)
+def english_captions(words: list, lang: str, title: str = "", youtube_english=None, roman_any: bool = False) -> list:
+    """Captions for a clip from the local transcript: English and Latin languages stay as said, Hindi/Marathi/Urdu
+    become Roman English alphabets, and when `roman_any=True` ANY spoken language is kept word-by-word in Roman
+    English alphabets (transliterated, never translated) unless explicit translation is requested."""
+    if roman_any or not needs_translation(lang):
+        return fix_caption_words(words, title, lang, force_roman=roman_any)
     if youtube_english:
         try:
             en = youtube_english()
@@ -1228,14 +1227,14 @@ def english_captions(words: list, lang: str, title: str = "", youtube_english=No
         return roman.words(words)
 
 
-def fix_caption_words(words: list, title: str = "", lang: str = "") -> list:
-    """Captions ready to burn in: tidied by the AI, and Hindi or Urdu in Roman letters (Hinglish), never in their
-    own script. The same words at the same moments: spelled differently, never translated. Any Hindi the AI did
+def fix_caption_words(words: list, title: str = "", lang: str = "", force_roman: bool = False) -> list:
+    """Captions ready to burn in: tidied by the AI, and Hindi/Marathi/Urdu or any script in Roman letters, never in
+    their own script. The same words at the same moments: spelled differently, never translated. Any non-Latin word the AI did
     not turn into Roman letters (or all of it, with no AI) is spelled out by roman.py."""
-    return roman.words(_fix_caption_words(words, title, lang))
+    return roman.words(_fix_caption_words(words, title, lang, force_roman=force_roman))
 
 
-def _fix_caption_words(words: list, title: str = "", lang: str = "") -> list:
+def _fix_caption_words(words: list, title: str = "", lang: str = "", force_roman: bool = False) -> list:
     """Clean up a clip's caption wording before it is burned in. The speech model writes what it hears literally
     ("eleven", "gonna", missing names, broken grammar); this asks the AI for a tidy version of each word.
 
@@ -1244,14 +1243,13 @@ def _fix_caption_words(words: list, title: str = "", lang: str = "") -> list:
     """
     if len(words) < 3:
         return words
-    # The Hindi and Urdu rule is only given for those videos. On an English video it is one more thing a small
-    # model can get wrong (turning English into something else).
-    hindi = (lang or "").lower().startswith(("hi", "mr", "ur", "rom", "auto")) or looks_hinglish(words) or any(roman.needs_roman(w["w"]) for w in words)
-    hinglish = ("If a word is Hindi, Marathi, or Urdu (in Devanagari or Urdu script, or already "
-                "in Roman letters), write that same word in Roman English alphabets the way people type in chats: "
-                "'चूना' -> 'choona', 'जो' -> 'jo', 'उसको' -> 'usko', 'तुमच्या' -> 'tumchya', 'आहे' -> 'aahe', "
-                "'नाही' -> 'naahi', 'یار' -> 'yaar', 'کیا' -> 'kya'. Never translate it into "
-                "English and never leave Devanagari or Urdu script. ") if hindi else ""
+    # The Hindi/Marathi/Any-Roman rule ensures spoken words are transliterated word-by-word into Roman English alphabets.
+    hindi = force_roman or (lang or "").lower().startswith(("hi", "mr", "ur", "rom", "auto")) or looks_hinglish(words) or any(roman.needs_roman(w["w"]) for w in words)
+    hinglish = ("If a word is Hindi, Marathi, Urdu, or any non-English language (in Devanagari, Indic, Arabic/Urdu, "
+                "CJK, Cyrillic, or already in Roman letters), write that EXACT spoken word in Roman English alphabets "
+                "word-for-word the way people type in chats: 'चूना' -> 'choona', 'जो' -> 'jo', 'उसको' -> 'usko', "
+                "'तुमच्या' -> 'tumchya', 'आहे' -> 'aahe', 'नाही' -> 'naahi', 'یار' -> 'yaar', 'کیا' -> 'kya'. "
+                "NEVER translate it into English and NEVER leave non-Latin script. ") if hindi else ""
     numbered = "\n".join(f"{i}: {_safe(w['w'], 60)}" for i, w in enumerate(words))
     prompt = (
         "These are the words of a short video clip's captions, one per line with its number, written by a speech "

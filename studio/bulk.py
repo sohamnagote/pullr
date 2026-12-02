@@ -478,6 +478,19 @@ def update_item_from_job(job_id: str, status: str, error: str = "", source_id: s
         patch["source_id"] = str(source_id)[:64]
     with db.engine.begin() as c:
         c.execute(db.bulk_batch_items.update().where(db.bulk_batch_items.c.job_id == job_id).values(**patch))
+        if status in ("done", "error", "cancelled", "skipped"):
+            bid = c.execute(sa.select(db.bulk_batch_items.c.batch_id).where(db.bulk_batch_items.c.job_id == job_id)).scalar()
+            if bid:
+                rows = c.execute(sa.select(db.bulk_batch_items.c.status).where(db.bulk_batch_items.c.batch_id == bid)).fetchall()
+                sts = [r[0] for r in rows]
+                if sts and all(s in ("done", "error", "cancelled", "skipped") for s in sts):
+                    b_name = c.execute(sa.select(db.bulk_batches.c.name).where(db.bulk_batches.c.id == bid)).scalar() or "Bulk Batch"
+                    done_n = sum(1 for s in sts if s == "done")
+                    try:
+                        from . import notices
+                        notices.push_desktop("batch_done", f"{b_name} finished", f"{done_n}/{len(sts)} videos completed.")
+                    except Exception:  # noqa: BLE001
+                        pass
 
 
 def pause_batch(uid: str, bid: str) -> Optional[dict]:

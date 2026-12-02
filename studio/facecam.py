@@ -71,43 +71,169 @@ def _frames(path: str | Path, count: int = MAX_FRAMES) -> np.ndarray:
     return np.frombuffer(raw[:n * size], dtype=np.uint8).reshape(n, H, W)
 
 
-def speaker_crop_x(src_path: str | Path, start: float, end: float, src_w: int, src_h: int) -> float | None:
-    """Detect dominant speaker face horizontal center (0.0..1.0) across the clip span for 9:16 smart crop."""
+def speaker_track(src_path: str | Path, start: float, end: float, src_w: int, src_h: int) -> list[dict]:
+    """Detect active speaker horizontal framing trajectory across [start, end] for multi-person 9:16 podcasts.
+
+    Uses YuNet neural face + mouth landmarks (with Haar cascade fallback) at 4 fps, clusters horizontal speaker
+    positions, measures temporal mouth/jaw lip-motion energy per cluster, applies dwell hysteresis, and returns
+    smooth pan/cut keyframes: [{"t0": float, "t1": float, "x": 0..1, "zoom": float}, ...].
+    """
     try:
-        import cv2
-        cascade_path = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
-        if not cascade_path.is_file():
-            return None
-        det = cv2.CascadeClassifier(str(cascade_path))
+        cv2 = _cv2()
+        if cv2 is None:
+            return []
         dur = max(1.0, float(end) - float(start))
-        n_samples = 6
+        fps_sample = 4.0
+        n_samples = min(240, max(6, int(round(dur * fps_sample))))
         rate = n_samples / dur
+        sw = 480
+        sh = max(2, int(round(sw * (src_h / max(1, src_w)) / 2)) * 2)
         proc = subprocess.run(
             ["ffmpeg", "-v", "error", "-ss", f"{max(0.0, float(start)):.2f}", "-t", f"{dur:.2f}",
-             "-i", str(src_path), "-vf", f"fps={rate:.4f},scale=320:-2,format=gray",
+             "-i", str(src_path), "-vf", f"fps={rate:.4f},scale={sw}:{sh},format=gray",
              "-frames:v", str(n_samples), "-f", "rawvideo", "-"],
-            capture_output=True, timeout=30,
+            capture_output=True, timeout=45, creationflags=_no_window(),
         )
         raw = proc.stdout or b""
-        sw = 320
-        sh = max(2, int(round(320 * (src_h / max(1, src_w)) / 2)) * 2)
         frame_bytes = sw * sh
         n = len(raw) // frame_bytes
-        if n < 1:
-            return None
-        xs = []
+        if n < 2:
+            return []
+        frames = [np.frombuffer(raw[i * frame_bytes:(i + 1) * frame_bytes], dtype=np.uint8).reshape(sh, sw) for i in range(n)]
+
+        use_yunet = YUNET.is_file() and hasattr(cv2, "FaceDetectorYN")
+        det = cv2.FaceDetectorYN.create(str(YUNET), "", (sw, sh), 0.68, 0.3, 12) if use_yunet else None
+        haar = None if use_yunet else cv2.CascadeClassifier(str(Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"))
+
+        # Per-frame detected faces: list of (cx_norm, fx, fy, fw, fh, mouth_cx, mouth_cy, mouth_w, mouth_h, area_score)
+        per_frame = []
+        for idx, g in enumerate(frames):
+            f_list = []
+            if use_yunet and det is not None:
+                _, fs = det.detect(cv2.cvtColor(g, cv2.COLOR_GRAY2BGR))
+                for f in (fs if fs is not None else []):
+                    fx, fy, fw, fh = int(f[0]), int(f[1]), int(f[2]), int(f[3])
+                    if fw < 18 or fh < 18:
+                        continue
+                    mx = 0.5 * (float(f[10]) + float(f[12]))
+                    my = 0.5 * (float(f[11]) + float(f[13]))
+                    mw = max(10, int(fw * 0.48))
+                    mh = max(8, int(fh * 0.28))
+                    f_list.append(((fx + fw * 0.5) / sw, fx, fy, fw, fh, mx, my, mw, mh, float(fw * fh) * float(f[14])))
+            elif haar is not None:
+                for (fx, fy, fw, fh) in haar.detectMultiScale(g, scaleFactor=1.12, minNeighbors=4, minSize=(22, 22)):
+                    fx, fy, fw, fh = int(fx), int(fy), int(fw), int(fh)
+                    f_list.append(((fx + fw * 0.5) / sw, fx, fy, fw, fh, fx + fw * 0.5, fy + fh * 0.76, max(10, int(fw * 0.5)), max(8, int(fh * 0.26)), float(fw * fh)))
+            per_frame.append(f_list)
+
+        all_faces = [x for fs in per_frame for x in fs]
+        if not all_faces:
+            return []
+
+        # Cluster horizontal speaker positions (distance threshold 15% of frame width)
+        clusters = []  # [{"cx": float, "count": int, "xs": list}]
+        for item in sorted(all_faces, key=lambda it: it[0]):
+            cx = item[0]
+            best_c = min((c for c in clusters if abs(c["cx"] - cx) < 0.15), key=lambda c: abs(c["cx"] - cx), default=None)
+            if best_c is not None:
+                best_c["xs"].append(cx)
+                best_c["count"] += 1
+                best_c["cx"] = float(np.median(best_c["xs"]))
+            else:
+                clusters.append({"cx": cx, "count": 1, "xs": [cx]})
+        # Keep clusters appearing in >= 12% of frames
+        min_occ = max(2, int(round(n * 0.12)))
+        clusters = sorted([c for c in clusters if c["count"] >= min_occ], key=lambda c: c["cx"])
+        if not clusters:
+            clusters = [max(clusters or [{"cx": float(np.median([x[0] for x in all_faces])), "count": len(all_faces)}], key=lambda c: c["count"])]
+
+        # Single speaker or tight overlap: smoothly follow median face position with gentle focus zoom
+        if len(clusters) == 1:
+            xs = sorted(x[0] for x in all_faces)
+            cx = float(np.median(xs))
+            return [{"t0": 0.0, "t1": round(dur, 3), "x": round(max(0.08, min(0.92, cx)), 4), "zoom": 1.04}]
+
+        # Multi-person podcast: score each cluster per frame using mouth/lip temporal pixel delta + face size
+        k_num = len(clusters)
+        scores = np.zeros((n, k_num), dtype=np.float32)
         for i in range(n):
-            frame = np.frombuffer(raw[i * frame_bytes:(i + 1) * frame_bytes], dtype=np.uint8).reshape(sh, sw)
-            faces = det.detectMultiScale(frame, scaleFactor=1.15, minNeighbors=4, minSize=(24, 24))
-            if len(faces):
-                # Prefer largest detected face in frame
-                fx, _fy, fw, fh = max(faces, key=lambda b: int(b[2]) * int(b[3]))
-                xs.append((fx + fw / 2.0) / sw)
-        if not xs:
-            return None
-        return float(np.median(xs))
+            prev_g = frames[max(0, i - 1)].astype(np.float32)
+            cur_g = frames[i].astype(np.float32)
+            for item in per_frame[i]:
+                cx, fx, fy, fw, fh, mx, my, mw, mh, area_sc = item
+                ci = min(range(k_num), key=lambda idx: abs(clusters[idx]["cx"] - cx))
+                if abs(clusters[ci]["cx"] - cx) > 0.18:
+                    continue
+                x0, x1 = max(0, int(mx - mw * 0.5)), min(sw, int(mx + mw * 0.5))
+                y0, y1 = max(0, int(my - mh * 0.5)), min(sh, int(my + mh * 0.5))
+                lip_energy = 0.0
+                if x1 > x0 + 2 and y1 > y0 + 2:
+                    p_roi = cur_g[y0:y1, x0:x1]
+                    q_roi = prev_g[y0:y1, x0:x1]
+                    lip_energy = float(np.mean(np.abs(p_roi - q_roi)))
+                # Presence base + strong weight on lip movement
+                scores[i, ci] = max(scores[i, ci], lip_energy * 2.4 + (area_sc ** 0.5) * 0.06)
+
+        # Temporal smoothing (~0.6s moving average) to suppress blink/head-nod spikes
+        win = max(2, int(round(0.6 * rate)))
+        smooth = np.zeros_like(scores)
+        for ci in range(k_num):
+            kernel = np.ones(win, dtype=np.float32) / win
+            smooth[:, ci] = np.convolve(scores[:, ci], kernel, mode="same")
+
+        # Select active speaker with minimum 1.2s dwell time & 1.35x switch hysteresis
+        min_hold = max(2, int(round(1.2 * rate)))
+        active_ci = []
+        cur = int(np.argmax(smooth[0]))
+        hold = 0
+        for i in range(n):
+            best = int(np.argmax(smooth[i]))
+            cur_sc = float(smooth[i, cur])
+            best_sc = float(smooth[i, best])
+            if best != cur and hold >= min_hold and (cur_sc <= 0.05 or best_sc >= cur_sc * 1.35):
+                cur = best
+                hold = 0
+            else:
+                hold += 1
+            active_ci.append(cur)
+
+        # Compress contiguous speaker runs into clean keyframes (capped at 14 cuts/pans so FFmpeg expression is tiny)
+        raw_segs = []
+        dt = dur / n
+        r_start = 0
+        for i in range(1, n + 1):
+            if i == n or active_ci[i] != active_ci[r_start]:
+                ci = active_ci[r_start]
+                raw_segs.append({
+                    "t0": round(r_start * dt, 3),
+                    "t1": round(i * dt, 3),
+                    "x": round(max(0.08, min(0.92, float(clusters[ci]["cx"]))), 4),
+                    "zoom": 1.06,
+                })
+                r_start = i
+
+        # Merge ultra-short (<0.9s) flickers into neighbor
+        merged = []
+        for s in raw_segs:
+            if merged and (s["t1"] - s["t0"] < 0.9 or abs(merged[-1]["x"] - s["x"]) < 0.04):
+                merged[-1]["t1"] = s["t1"]
+            else:
+                merged.append(s)
+        if merged:
+            merged[0]["t0"] = 0.0
+            merged[-1]["t1"] = round(dur, 3)
+        return merged[:14]
     except Exception:
-        return None
+        return []
+
+
+def speaker_crop_x(src_path: str | Path, start: float, end: float, src_w: int, src_h: int) -> float | None:
+    """Detect dominant speaker face horizontal center (0.0..1.0) across the clip span for 9:16 smart crop."""
+    tr = speaker_track(src_path, start, end, src_w, src_h)
+    if tr:
+        longest = max(tr, key=lambda s: float(s.get("t1", 0)) - float(s.get("t0", 0)))
+        return float(longest["x"])
+    return None
 
 
 def _duration(path: str | Path) -> float:

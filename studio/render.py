@@ -259,17 +259,29 @@ def _hook_events(hook, dur, y, info=None, look=None):
     if widest > HOOK["max_w"]:
         size = max(40, int(size * HOOK["max_w"] / widest))
         widest = max(widths(lines, size))
+    banner = (look or {}).get("banner") or "box"
     line_h = f.em(size) * 1.16
     bw, bh = widest + 2 * HOOK["pad_x"], line_h * len(lines) + 2 * HOOK["pad_y"]
-    x0, y0, r = (W - bw) / 2, y - bh / 2, min(HOOK["radius"], bh / 2)
-    x1, y1 = x0 + bw, y0 + bh
-    n = lambda v: f"{v:.0f}"                                                         # noqa: E731
-    box = (f"m {n(x0 + r)} {n(y0)} l {n(x1 - r)} {n(y0)} b {n(x1)} {n(y0)} {n(x1)} {n(y0)} {n(x1)} {n(y0 + r)} "
-           f"l {n(x1)} {n(y1 - r)} b {n(x1)} {n(y1)} {n(x1)} {n(y1)} {n(x1 - r)} {n(y1)} "
-           f"l {n(x0 + r)} {n(y1)} b {n(x0)} {n(y1)} {n(x0)} {n(y1)} {n(x0)} {n(y1 - r)} "
-           f"l {n(x0)} {n(y0 + r)} b {n(x0)} {n(y0)} {n(x0)} {n(y0)} {n(x0 + r)} {n(y0)}")
+    if banner == "ribbon":
+        x0, x1, bw, r = 0.0, float(W), float(W), 0.0
+    elif banner == "pill":
+        bw = widest + 2 * (HOOK["pad_x"] + 16)
+        x0, x1, r = (W - bw) / 2, (W + bw) / 2, bh / 2
+    elif banner == "tag":
+        bw = widest + 2 * HOOK["pad_x"] + 22
+        x0, x1, r = (W - bw) / 2, (W + bw) / 2, min(18.0, bh / 2)
+    else:
+        x0, x1, r = (W - bw) / 2, (W + bw) / 2, min(HOOK["radius"], bh / 2)
+    y0, y1 = y - bh / 2, y + bh / 2
+    box = _round_box(x0, y0, x1, y1, r) if r > 0 else f"m {x0:.0f} {y0:.0f} l {x1:.0f} {y0:.0f} l {x1:.0f} {y1:.0f} l {x0:.0f} {y1:.0f}"
     span = f"{_ts(0)},{_ts(dur)}"
-    ev = [f"Dialogue: 3,{span},Hook,,0,0,0,,{{\\an7\\pos(0,0)\\fad(160,0)\\c&H{boxc}&\\p1}}{box}{{\\p0}}"] if boxed else []
+    ev = []
+    if boxed:
+        ev.append(f"Dialogue: 3,{span},Hook,,0,0,0,,{{\\an7\\pos(0,0)\\fad(160,0)\\c&H{boxc}&\\p1}}{box}{{\\p0}}")
+        if banner == "tag":
+            accent = _bgr((look or {}).get("color") or "FF8B33")
+            bar = _round_box(x0, y0, x0 + 16, y1, min(8.0, r))
+            ev.append(f"Dialogue: 3,{span},Hook,,0,0,0,,{{\\an7\\pos(0,0)\\fad(160,0)\\c&H{accent}&\\p1}}{bar}{{\\p0}}")
     edge = look.get("outline", 0 if boxed else 6) if look else 0          # a black edge round the letters
     txt = (f"\\fn{font}\\c&H{ink}&" + (f"\\bord{edge}\\3c&H000000&" if edge else "")) if look else ""
     for i, line in enumerate(lines):
@@ -299,7 +311,7 @@ def _cap_style(cap):
         cap = templates.legacy(cap if cap in STYLES else "bounce")["cap"]
     cap = templates.clean_look({"cap": cap})["cap"]
     size = cap["size"]
-    pop = cap["pop"] if cap["anim"] == "pop" else 100
+    pop = cap["pop"] if cap["anim"] in ("pop", "bounce", "karaoke") else 100
     return {"font": cap["font"], "size": size, "base": _bgr(cap["color"]), "active": _bgr(cap["hi"]),
             "strong": _bgr(cap["key"]), "outline": cap["outline"], "shadow": 4 if cap["shadow"] else 0,
             "pop": pop, "upper": cap["upper"], "per": cap["per"], "anim": cap["anim"], "bg": cap["bg"], "bgc": _bgr(cap["bgc"])}
@@ -322,8 +334,46 @@ def _in_script(text, script) -> bool:
     return bool(rx and letters and sum(1 for c in letters if rx.match(c)) >= len(letters) / 2)
 
 
+def _progress_events(dur: float, prog: dict | None) -> list[str]:
+    """Render an animated TikTok/Reels-style top/bottom progress bar cleanly via libass vector drawing."""
+    if not prog or not prog.get("show") or dur <= 0.2:
+        return []
+    h = max(4, min(20, int(prog.get("height") or 8)))
+    pos = prog.get("pos") or "bottom"
+    y0 = 14 if pos == "top" else (H - 14 - h)
+    y1 = y0 + h
+    cy = (y0 + y1) / 2.0
+    pad_x = 18 if (prog.get("style") == "pill") else 0
+    x0, x1 = pad_x, W - pad_x
+    r = min(h / 2.0, 10.0) if prog.get("style") in ("pill", "gradient") else 0.0
+    col = _bgr(prog.get("color") or "FF8B33")
+    bgc = _bgr(prog.get("bg") or "1C1E26")
+    dur_ms = max(200, int(round(dur * 1000)))
+    span = f"{_ts(0)},{_ts(dur)}"
+    track_shape = _round_box(x0, y0, x1, y1, r) if r > 0 else f"m {x0} {y0} l {x1} {y0} l {x1} {y1} l {x0} {y1}"
+    out = [
+        f"Dialogue: 5,{span},Cap,,0,0,0,,{{\\an7\\pos(0,0)\\bord0\\shad0\\1a&H55&\\c&H{bgc}&\\p1}}{track_shape}{{\\p0}}"
+    ]
+    if prog.get("glow"):
+        out.append(
+            f"Dialogue: 5,{span},Cap,,0,0,0,,{{\\an7\\pos(0,0)\\bord0\\shad0\\blur7\\1a&H60&\\c&H{col}&"
+            f"\\clip({x0},{y0},{x0 + 2},{y1})\\t(0,{dur_ms},\\clip({x0},{y0},{x1},{y1}))\\p1}}{track_shape}{{\\p0}}"
+        )
+    out.append(
+        f"Dialogue: 6,{span},Cap,,0,0,0,,{{\\an7\\pos(0,0)\\bord0\\shad0\\c&H{col}&"
+        f"\\clip({x0},{y0},{x0 + 2},{y1})\\t(0,{dur_ms},\\clip({x0},{y0},{x1},{y1}))\\p1}}{track_shape}{{\\p0}}"
+    )
+    if prog.get("style") == "pill":
+        kr = max(5, h * 0.72)
+        knob = _round_box(-kr, -kr, kr, kr, kr)
+        out.append(
+            f"Dialogue: 7,{span},Cap,,0,0,0,,{{\\an7\\move({x0},{cy:.0f},{x1},{cy:.0f},0,{dur_ms})\\bord0\\shad0\\c&HFFFFFF&\\p1}}{knob}{{\\p0}}"
+        )
+    return out
+
+
 def build_ass(words, start, end, hook, style_name, highlight, hook_y, cap_y, note="", info=None, show_hook=True, hook_look=None,
-              script="", dual_words=None) -> str:
+              script="", dual_words=None, progress=None) -> str:
     """style_name: a template's caption settings (dict), or one of the old style names. script: "ur" or "hi" when the
     captions are in Urdu or Hindi script."""
     st = _cap_style(style_name)
@@ -446,6 +496,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     if anim == "pop":                                                     # its colour and a quick pop, in front
                         ev.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}\\c&H{st['active']}&\\fscx94\\fscy94"
                                   f"\\t(0,90,\\fscx{p}\\fscy{p})\\t(90,200,\\fscx{p - 5}\\fscy{p - 5})}}{t}")
+                    elif anim == "bounce":                                                # spring overshoot kinetic bounce
+                        pk = min(132, p + 8)
+                        ev.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}\\c&H{st['active']}&\\fscx84\\fscy84"
+                                  f"\\t(0,65,\\fscx{pk}\\fscy{pk})\\t(65,130,\\fscx96\\fscy96)\\t(130,210,\\fscx{p}\\fscy{p})}}{t}")
+                    elif anim == "karaoke":                                               # glowing neon halo + bright active highlight
+                        gb = max(6, st["outline"] + 5)
+                        ev.append(f"Dialogue: 1,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}\\c&H{st['active']}&\\3c&H{st['active']}&\\bord{gb}\\blur5\\1a&HFF&\\fscx105\\fscy105}}{t}")
+                        ev.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}\\c&H{st['active']}&\\fscx100\\fscy100\\t(0,85,\\fscx106\\fscy106)}}{t}")
                     elif anim == "box":                                                   # in a rounded box of its colour
                         cx, mid = x - gap - wd / 2, cap_y
                         ch = f.cap * size / (f.asc + f.desc)
@@ -456,8 +514,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     else:                                                                 # fill: said words keep the colour
                         ev.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}\\c&H{st['active']}&}}{t}")
                 if g_end - b >= 0.02:                                                     # said
-                    if anim == "pop":
-                        ev.append(f"Dialogue: 1,{_ts(b)},{_ts(g_end)},Cap,,0,0,0,,{{{pos}\\c&H{base}&\\fscx{p - 5}\\fscy{p - 5}"
+                    if anim in ("pop", "bounce", "karaoke"):
+                        ev.append(f"Dialogue: 1,{_ts(b)},{_ts(g_end)},Cap,,0,0,0,,{{{pos}\\c&H{st['active'] if anim == 'karaoke' else base}&\\fscx{max(100, p - 5)}\\fscy{max(100, p - 5)}"
                                   f"\\t(0,90,\\fscx100\\fscy100)}}{t}")
                     else:
                         ev.append(f"Dialogue: 1,{_ts(b)},{_ts(g_end)},Cap,,0,0,0,,{{{pos}\\c&H{st['active'] if anim == 'fill' else base}&}}{t}")
@@ -484,6 +542,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             dtxt = _clean(" ".join(x["w"] for x in dg))
             if dtxt:
                 ev.append(f"Dialogue: 1,{_ts(ds)},{_ts(de)},Cap,,0,0,0,,{{\\an5\\pos({W // 2},{dual_y:.0f})\\fs{dual_fs}\\c&HE0E0E0&\\bord3}}{dtxt}")
+    ev.extend(_progress_events(dur, progress))
     return head + "\n".join(ev) + "\n"
 
 
@@ -495,7 +554,47 @@ PIP_W = 380            # how wide the facecam is in the 1080-wide frame (the gam
 PIP_MARGIN = 26
 
 
-def _filter(layout, fg_h, facecam=None, speaker_x=None):
+def _crop_x_expr(speaker_x=None, speaker_track=None) -> str | None:
+    """Build static or time-varying horizontal crop X expression for multi-person active-speaker framing."""
+    tr = [s for s in (speaker_track or []) if isinstance(s, dict) and "x" in s]
+    if len(tr) >= 2:
+        # Smooth 0.25s glide between consecutive speaker focal positions using FFmpeg `t` timestamp
+        expr = f"{float(tr[-1]['x']):.4f}"
+        for i in range(len(tr) - 2, -1, -1):
+            t_sw = float(tr[i + 1].get("t0") or tr[i].get("t1") or 0.0)
+            x0 = float(tr[i]["x"])
+            x1 = float(tr[i + 1]["x"])
+            ramp = f"({x0:.4f}+({x1 - x0:.4f})*min(1,max(0,(t-{t_sw:.3f})/0.25)))"
+            expr = f"if(lt(t,{t_sw:.3f}),{x0:.4f},if(lt(t,{t_sw + 0.25:.3f}),{ramp},{expr}))"
+        return f"'max(0,min(in_w-out_w,in_w*({expr})-out_w/2))'"
+    if tr:
+        sx = max(0.0, min(1.0, float(tr[0]["x"])))
+        return f"'max(0,min(in_w-out_w,in_w*{sx:.4f}-out_w/2))'"
+    if speaker_x is not None:
+        sx = max(0.0, min(1.0, float(speaker_x)))
+        return f"'max(0,min(in_w-out_w,in_w*{sx:.4f}-out_w/2))'"
+    return None
+
+
+def _bg_source(bg_fx: dict | None, dur_clip: float, w: int, h: int, pad_stream: str = "[bg]") -> str | None:
+    """Generate a subtle animated gradient or dark studio backdrop stream when requested."""
+    if not bg_fx or bg_fx.get("style") in (None, "", "blur"):
+        return None
+    st = bg_fx.get("style")
+    if st == "dark":
+        return f"color=c=0x0B0D14:s={w}x{h}:d={dur_clip:.2f},format=yuv420p{pad_stream};"
+    c1 = str(bg_fx.get("c1") or "0F172A").lstrip("#")
+    c2 = str(bg_fx.get("c2") or "7C2D12").lstrip("#")
+    c3 = "1E1B4B" if st == "aura" else c1
+    c4 = "312E81" if st == "aura" else c2
+    spd = max(1, min(5, int(bg_fx.get("speed") or 2))) * 0.018
+    return (
+        f"gradients=s={w}x{h}:c0=0x{c1}:c1=0x{c2}:c2=0x{c3}:c3=0x{c4}:"
+        f"speed={spd:.3f}:r={config.OUT_FPS}:d={dur_clip:.2f},eq=brightness=-0.08:saturation=1.1,format=yuv420p{pad_stream};"
+    )
+
+
+def _filter(layout, fg_h, facecam=None, speaker_x=None, speaker_track=None, bg_fx=None, dur_clip=10.0):
     if layout == "gameplay" and facecam:
         # The game fills the screen, and the webcam sits in the top corner of it, so a viewer sees
         # the play and the face at the same time.
@@ -506,10 +605,11 @@ def _filter(layout, fg_h, facecam=None, speaker_x=None):
                     f"[base]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[b];"
                     f"[fc]crop={fw}:{fh}:{fx}:{fy},scale={PIP_W}:{pip_h},setsar=1[p];"
                     f"[b][p]overlay={W - PIP_W - PIP_MARGIN}:{PIP_MARGIN}[v0];")
-    if (layout == "crop" or (layout == "gameplay" and not facecam)) and speaker_x is not None:
-        sx = max(0.0, min(1.0, float(speaker_x)))
-        return (f"[0:v]fps={config.OUT_FPS},scale={W}:{H}:force_original_aspect_ratio=increase,"
-                f"crop={W}:{H}:'max(0,min(in_w-out_w,in_w*{sx:.3f}-out_w/2))':0,setsar=1[v0];")
+    if layout == "crop" or (layout == "gameplay" and not facecam):
+        cx_expr = _crop_x_expr(speaker_x=speaker_x, speaker_track=speaker_track)
+        if cx_expr:
+            return (f"[0:v]fps={config.OUT_FPS},scale={W}:{H}:force_original_aspect_ratio=increase,"
+                    f"crop={W}:{H}:{cx_expr}:0,setsar=1[v0];")
     fill = f"[0:v]fps={config.OUT_FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
     if layout == "crop" or (layout == "gameplay" and not facecam):
         return fill + ",setsar=1[v0];"
@@ -518,11 +618,27 @@ def _filter(layout, fg_h, facecam=None, speaker_x=None):
     if layout == "right":
         return fill + ":in_w-out_w:0,setsar=1[v0];"
     if layout == "fit":
+        grad = _bg_source(bg_fx, dur_clip, W, H, "[bg]")
+        if grad:
+            return (f"{grad}[0:v]fps={config.OUT_FPS},scale={W}:{fg_h}:force_original_aspect_ratio=decrease[fg];"
+                    f"[bg][fg]overlay=(W-w)/2:(H-h)/2:shortest=1,setsar=1[v0];")
         return f"[0:v]fps={config.OUT_FPS},scale={W}:{fg_h},pad={W}:{H}:0:(oh-ih)/2:black,setsar=1[v0];"
     if layout == "split":
+        grad = _bg_source(bg_fx, dur_clip, W, H, "[bg]")
+        if grad:
+            half = f"scale={W - 44}:{(H // 2) - 36}:force_original_aspect_ratio=increase,crop={W - 44}:{(H // 2) - 36}"
+            return (f"{grad}[0:v]fps={config.OUT_FPS},split=2[l][r];"
+                    f"[l]crop=iw/2:ih:0:0,{half}[t];"
+                    f"[r]crop=iw/2:ih:iw/2:0,{half}[u];"
+                    f"[bg][t]overlay=22:24:shortest=1[vtmp];"
+                    f"[vtmp][u]overlay=22:{(H // 2) + 12}:shortest=1,setsar=1[v0];")
         half = f"scale={W}:{H // 2}:force_original_aspect_ratio=increase,crop={W}:{H // 2}"
         return (f"[0:v]fps={config.OUT_FPS},split=2[l][r];[l]crop=iw/2:ih:0:0,{half}[t];"
                 f"[r]crop=iw/2:ih:iw/2:0,{half}[u];[t][u]vstack,setsar=1[v0];")
+    grad = _bg_source(bg_fx, dur_clip, W, H, "[bg]")
+    if grad:
+        return (f"{grad}[0:v]fps={config.OUT_FPS},scale={W}:{fg_h}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop={W}:{fg_h}[fg];"
+                f"[bg][fg]overlay=0:(H-h)/2:shortest=1,setsar=1[v0];")
     return (f"[0:v]fps={config.OUT_FPS},split=2[a][b];"
             f"[a]scale=180:320:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=180:320,boxblur=4:1,"
             f"eq=brightness=-0.14:saturation=1.15,scale={W}:{H}:flags=fast_bilinear[bg];"
@@ -707,7 +823,8 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
     show_caps = look["cap"]["show"] and clip.get("captions", True) is not False     # the style, and the captions switch
     ass = build_ass(words if show_caps else [], start, end, clip.get("hook", ""), look["cap"], clip.get("highlight_words", []),
                     hook_y, cap_y, note=extras.get("note", ""), info=info, show_hook=look["hook"]["show"],
-                    hook_look=look["hook"], script=clip.get("script") or "", dual_words=extras.get("dual_words"))
+                    hook_look=look["hook"], script=clip.get("script") or "", dual_words=extras.get("dual_words"),
+                    progress=look.get("progress"))
     # The clip is made in a short work folder and moved into place afterwards. The caption step of ffmpeg cannot
     # open files whose full path is longer than 260 characters on Windows, which a data folder deep inside other
     # folders easily reaches. Inside the work folder every name is short and relative (a drive colon would also
@@ -766,12 +883,15 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
             more += ["-loop", "1", "-i", f.name]
             frame[k] = n
             n += 1
+    dur_clip = max(1.0, float(end) - float(start))
     if cam:
         fc = cam_filter(cam, layout, fg_h, crop, frame)
     else:
-        fc = _filter(layout, fg_h, face, speaker_x=extras.get("speaker_x")).replace("[0:v]", "[0:v]" + crop, 1)
+        bg_fx = look.get("bg_fx")
+        fc = _filter(layout, fg_h, face, speaker_x=extras.get("speaker_x"), speaker_track=extras.get("speaker_track"), bg_fx=bg_fx, dur_clip=dur_clip)
+        if "[0:v]" in fc:
+            fc = fc.replace("[0:v]", "[0:v]" + crop, 1)
 
-    dur_clip = max(1.0, float(end) - float(start))
     fc += f"[v0]ass={name}.ass:fontsdir=f[v1]"
     logo = extras.get("logo")
     if logo and Path(logo.get("path", "")).is_file():

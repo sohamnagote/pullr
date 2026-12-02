@@ -77,18 +77,27 @@ _WORDS = {
     "कोणता": "konta", "नंबर": "number", "मध्ये": "madhye", "मला": "mala", "तुला": "tula"
 }
 DEVANAGARI = re.compile(r"[ऀ-ॿ]")
+INDIC_EXTRA = re.compile(r"[\u0980-\u0DFF]")      # Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam
 OTHER_SCRIPT = re.compile(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")   # Urdu / Arabic letters
+KANA_SCRIPT = re.compile(r"[\u3040-\u30FFー]+")
+MORE_SCRIPTS = re.compile(r"[\u0370-\u03FF\u0400-\u04FF\uAC00-\uD7A3\u3040-\u30FF\u0E00-\u0E7F\u4E00-\u9FFF]")
 
 
 def has_hindi(text: str) -> bool:
-    return bool(DEVANAGARI.search(text or ""))
+    return bool(DEVANAGARI.search(text or "") or INDIC_EXTRA.search(text or ""))
 
 
 def needs_roman(text: str) -> bool:
-    """Is this in a script that captions should show in Roman letters instead (Hindi, Urdu, Arabic, Russian-style,
-    Greek or Korean letters)?"""
+    """Is this in a script that captions should show in Roman letters instead (Hindi, Marathi, Indic, Urdu, Arabic,
+    Cyrillic, Greek, Korean, Japanese, Thai, or any non-Latin alphabet)?"""
     text = text or ""
-    return bool(DEVANAGARI.search(text) or OTHER_SCRIPT.search(text) or MORE_SCRIPTS.search(text))
+    return bool(
+        DEVANAGARI.search(text)
+        or INDIC_EXTRA.search(text)
+        or OTHER_SCRIPT.search(text)
+        or MORE_SCRIPTS.search(text)
+        or not drawable(text)
+    )
 
 
 def drawable(text: str) -> bool:
@@ -96,8 +105,97 @@ def drawable(text: str) -> bool:
     return not any(ch.isalpha() and not (ord(ch) < 0x250 or 0x1E00 <= ord(ch) <= 0x1EFF) for ch in text or "")
 
 
+# ---------------------------------------------------------------- Generalized Indic Abugida (BN/PA/GU/OR/TA/TE/KN/ML -> Devanagari phonetics)
+_INDIC_SPECIAL = {
+    "\u0A70": "ं", "\u0A71": "",  # Gurmukhi tippi, addak
+    "\u0A72": "इ", "\u0A73": "उ", "\u0A74": "ॐ", "\u0A5C": "ड़",
+    "\u09DC": "ड़", "\u09DD": "ढ़", "\u09DF": "य़", "\u09F0": "र", "\u09F1": "व",  # Bengali extras
+    # South Indic short e/o vowels + Tamil/Malayalam/Kannada extra consonants (0x0E, 0x12, 0x29, 0x31, 0x34, 0x46, 0x4A)
+    "\u0B8E": "ए", "\u0B92": "ओ", "\u0BA9": "न", "\u0BB1": "र", "\u0BB4": "झ",
+    "\u0C0E": "ए", "\u0C12": "ओ", "\u0C31": "र",
+    "\u0C8E": "ए", "\u0C92": "ओ", "\u0CB1": "र", "\u0CDE": "फ",
+    "\u0D0E": "ए", "\u0D12": "ओ", "\u0D29": "न", "\u0D31": "र", "\u0D34": "झ", "\u0D3A": "ट",
+    "\u0BC6": "े", "\u0BC7": "े", "\u0BCA": "ो", "\u0BCB": "ो", "\u0BC8": "ै", "\u0BCC": "ौ",
+    "\u0CC6": "े", "\u0CC7": "े", "\u0CCA": "ो", "\u0CCB": "ो", "\u0CC8": "ै", "\u0CCC": "ौ",
+    "\u0C46": "े", "\u0C47": "े", "\u0C4A": "ो", "\u0C4B": "ो", "\u0C48": "ै", "\u0C4C": "ौ",
+    "\u0D46": "े", "\u0D47": "े", "\u0D4A": "ो", "\u0D4B": "ो", "\u0D48": "ै", "\u0D4C": "ौ",
+    "\u0B82": "ं", "\u0C82": "ं", "\u0D02": "ं", "\u0A82": "ं", "\u0982": "ं",
+}
+
+
+def _indic_to_deva(text: str) -> str:
+    out = []
+    for ch in text:
+        if ch in _INDIC_SPECIAL:
+            out.append(_INDIC_SPECIAL[ch])
+            continue
+        code = ord(ch)
+        if 0x0980 <= code <= 0x0DFF:
+            off = (code - 0x0900) % 0x80
+            mapped = chr(0x0900 + off)
+            if mapped in _CONS or mapped in _VOWELS or mapped in _SIGNS or mapped in _NASAL or mapped in _OTHER or mapped in (_VIRAMA, _NUKTA_SIGN):
+                out.append(mapped)
+            else:
+                out.append(ch)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+# ---------------------------------------------------------------- Japanese Hiragana & Katakana (Hepburn)
+_KANA_PAIR = {
+    "きゃ": "kya", "きゅ": "kyu", "きょ": "kyo", "しゃ": "sha", "しゅ": "shu", "しょ": "sho",
+    "ちゃ": "cha", "ちゅ": "chu", "ちょ": "cho", "にゃ": "nya", "にゅ": "nyu", "にょ": "nyo",
+    "ひゃ": "hya", "ひゅ": "hyu", "ひょ": "hyo", "みゃ": "mya", "みゅ": "myu", "みょ": "myo",
+    "りゃ": "rya", "りゅ": "ryu", "りょ": "ryo", "ぎゃ": "gya", "ぎゅ": "gyu", "ぎょ": "gyo",
+    "じゃ": "ja", "じゅ": "ju", "じょ": "jo", "びゃ": "bya", "びゅ": "byu", "びょ": "byo",
+    "ぴゃ": "pya", "ぴゅ": "pyu", "ぴょ": "pyo", "ふぁ": "fa", "ふぃ": "fi", "ふぇ": "fe", "ふぉ": "fo",
+    "てぃ": "ti", "でぃ": "di", "うぃ": "wi", "うぇ": "we", "うぉ": "wo", "ゔぁ": "va", "ゔぃ": "vi",
+}
+_KANA = {
+    "あ": "a", "い": "i", "う": "u", "え": "e", "お": "o", "か": "ka", "き": "ki", "く": "ku", "け": "ke", "こ": "ko",
+    "さ": "sa", "し": "shi", "す": "su", "せ": "se", "そ": "so", "た": "ta", "ち": "chi", "つ": "tsu", "て": "te", "と": "to",
+    "な": "na", "に": "ni", "ぬ": "nu", "ね": "ne", "の": "no", "は": "ha", "ひ": "hi", "ふ": "fu", "へ": "he", "ほ": "ho",
+    "ま": "ma", "み": "mi", "む": "mu", "め": "me", "も": "mo", "や": "ya", "ゆ": "yu", "よ": "yo",
+    "ら": "ra", "り": "ri", "る": "ru", "れ": "re", "ろ": "ro", "わ": "wa", "を": "wo", "ん": "n",
+    "が": "ga", "ぎ": "gi", "ぐ": "gu", "げ": "ge", "ご": "go", "ざ": "za", "じ": "ji", "ず": "zu", "ぜ": "ze", "ぞ": "zo",
+    "だ": "da", "ぢ": "ji", "づ": "zu", "で": "de", "ど": "do", "ば": "ba", "び": "bi", "ぶ": "bu", "べ": "be", "ぼ": "bo",
+    "ぱ": "pa", "ぴ": "pi", "ぷ": "pu", "ぺ": "pe", "ぽ": "po", "ぁ": "a", "ぃ": "i", "ぅ": "u", "ぇ": "e", "ぉ": "o",
+    "ゃ": "ya", "ゅ": "yu", "ょ": "yo", "ゔ": "vu",
+}
+
+
+def _kata_to_hira(s: str) -> str:
+    return "".join(chr(ord(c) - 0x60) if 0x30A1 <= ord(c) <= 0x30F6 else c for c in s)
+
+
+def _kana_run(run: str) -> str:
+    h = _kata_to_hira(run)
+    out, i = [], 0
+    while i < len(h):
+        ch = h[i]
+        if ch == "っ" and i + 1 < len(h):
+            nxt_r = _KANA_PAIR.get(h[i + 1:i + 3]) or _KANA.get(h[i + 1], "")
+            if nxt_r:
+                out.append(nxt_r[0])
+            i += 1
+            continue
+        if ch == "ー":
+            if out and out[-1] and out[-1][-1] in "aeiou":
+                out.append(out[-1][-1])
+            i += 1
+            continue
+        pair = h[i:i + 2]
+        if pair in _KANA_PAIR:
+            out.append(_KANA_PAIR[pair])
+            i += 2
+            continue
+        out.append(_KANA.get(ch, ch))
+        i += 1
+    return "".join(out)
+
+
 # ---------------------------------------------------------------- Russian-style (Cyrillic), Greek and Korean letters
-MORE_SCRIPTS = re.compile(r"[\u0370-\u03FF\u0400-\u04FF\uAC00-\uD7A3]")
 _CYR = {"а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo", "ж": "zh", "з": "z", "и": "i", "й": "y",
         "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f",
         "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch", "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu",
@@ -293,13 +391,17 @@ _URDU_RUN = r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]+"
 
 
 def to_roman(text: str) -> str:
-    """Every Hindi and Urdu word in the text spelled in Roman letters. Anything else is left exactly as it is."""
+    """Every non-Latin word in the text spelled in Roman English letters. Anything Latin is left as it is."""
     text = text or ""
+    if INDIC_EXTRA.search(text):
+        text = re.sub(r"[\u0980-\u0DFF]+", lambda m: _word(_indic_to_deva(m.group(0))), text)
     if DEVANAGARI.search(text):
         text = re.sub(_HINDI_RUN, lambda m: _word(m.group(0)), text)
     if OTHER_SCRIPT.search(text):
         text = text.replace("،", ",").replace("؟", "?").replace("۔", ".")
         text = re.sub(_URDU_RUN, lambda m: _urdu_word(m.group(0)), text)
+    if KANA_SCRIPT.search(text):
+        text = KANA_SCRIPT.sub(lambda m: _kana_run(m.group(0)), text)
     if MORE_SCRIPTS.search(text):
         import unicodedata
         text = "".join(unicodedata.normalize("NFD", ch) if "\u0370" <= ch <= "\u04FF" or "\u1F00" <= ch <= "\u1FFF" else ch for ch in text)

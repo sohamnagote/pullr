@@ -129,7 +129,7 @@ on_clip_ready: list = []   # callbacks (job, clip), run once when a clip first f
 _cancelled_jobs: set = set()   # jids that have been requested to cancel
 
 DEFAULTS = {"max_clips": 6, "min_len": 15, "max_len": 60, "style": "bounce", "layout": "blur", "quality": 720,
-            "range_start": None, "range_end": None, "captions": True, "hook_text": "", "description_text": "",
+            "range_start": None, "range_end": None, "captions": True, "dedup_guard": True, "hook_text": "", "description_text": "",
             "lang": "auto", "output_lang": "original", "script": "auto",   # lang: spoken language, output_lang: target language, script: roman/devanagari/auto
             "template": "", "cap_lang": "", "dual_lang": "", "watermark": "",
             "outro_text": "", "campaign_req": "",
@@ -145,9 +145,9 @@ def clean_options(options) -> dict:
     """Only known settings, each inside its allowed range. Raises ValueError on nonsense."""
     out = {}
     for k, v in (options if isinstance(options, dict) else {}).items():
-        if k == "captions":
+        if k in ("captions", "dedup_guard"):
             if not isinstance(v, bool):
-                raise ValueError("Captions must be on or off.")
+                raise ValueError(f"{k} must be on or off.")
             out[k] = v
             continue
         if k in ("hook_text", "description_text"):     # kept even when empty: it clears the creator's own text for this video
@@ -1182,8 +1182,10 @@ def render_one(job, clip, words):
             raw = [w for w in words if clip["start"] - 1 <= w["s"] <= clip["end"] + 1]
             try:
                 usage.set_context(job.get("creator"), job.get("title") or "")
+                want_script = (clip.get("script") or (job.get("options") or {}).get("script") or "auto").lower()
                 raw = brain.english_captions(raw, job.get("lang") or "", job.get("title") or "",
-                                             youtube_english=lambda: _english_part(job, clip))
+                                             youtube_english=lambda: _english_part(job, clip),
+                                             roman_any=(want_script != "devanagari"))
                 try:                       # then read as one passage and proofread, each word on its own moment
                     talk = " ".join(w["w"] for w in words if clip["start"] - 150 <= w["s"] < clip["start"])
                     raw = brain.fix_heard(raw, talk, job.get("title") or "")
@@ -1233,7 +1235,7 @@ def render_one(job, clip, words):
         ]
         camp_obj = creators.campaign(who, job.get("campaign") or "") if (who or job.get("campaign")) else None
         camp_req = str(job.get("campaign_req") or opts.get("campaign_req") or (camp_obj or {}).get("brief") or "").strip()
-        need_sx = (local.get("layout") or "blur") == "crop" and job.get("width") and job.get("height")
+        need_sx = (local.get("layout") or "blur") in ("crop", "gameplay", "podcast") and job.get("width") and job.get("height")
         dl = opts.get("dual_lang") or ""
         need_dual = bool(dl and raw and dl != tl and not (clip.get("dual_for") == span + [dl] and clip.get("dual_words")))
         need_vcap = not clip.get("social_caption")
@@ -1252,7 +1254,7 @@ def render_one(job, clip, words):
 
         prep_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="clipprep")
         try:
-            f_sx = prep_pool.submit(ctx.bind(facecam.speaker_crop_x), src, float(clip["start"]), float(clip["end"]), int(job["width"]), int(job["height"])) if need_sx else None
+            f_sx = prep_pool.submit(ctx.bind(facecam.speaker_track), src, float(clip["start"]), float(clip["end"]), int(job["width"]), int(job["height"])) if need_sx else None
             def _do_dual():
                 try:
                     usage.set_context(job.get("creator"), job.get("title") or "")
@@ -1274,9 +1276,10 @@ def render_one(job, clip, words):
             f_dual = prep_pool.submit(ctx.bind(_do_dual)) if need_dual else None
             f_vcap = prep_pool.submit(ctx.bind(_do_vcap)) if need_vcap else None
             if f_sx is not None:
-                sx = f_sx.result()
-                if sx is not None:
-                    extras = {**(extras or {}), "speaker_x": sx}
+                tr = f_sx.result()
+                if tr:
+                    longest = max(tr, key=lambda s: float(s.get("t1", 0)) - float(s.get("t0", 0)))
+                    extras = {**(extras or {}), "speaker_x": float(longest["x"]), "speaker_track": tr}
             if f_dual is not None:
                 draw_dual = f_dual.result()
                 if draw_dual:
@@ -1307,6 +1310,30 @@ def render_one(job, clip, words):
         if clip["version"] == 1:
             clip.setdefault("made_at", time.time())
             creators.log(job["creator"], f"Clip ready (score {clip.get('score', 0)}): {clip.get('title') or clip.get('hook') or clip['id']}")
+            try:
+                from . import notices
+                if not job.get("_first_toast_sent"):
+                    job["_first_toast_sent"] = True
+                    c_lbl = clip.get("title") or clip.get("hook") or clip["id"]
+                    notices.push_desktop("first_clip", "First clip ready!", f"{c_lbl[:80]} · {(job.get('title') or '')[:80]}")
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                from . import dedup
+                src_u = (job.get("options") or {}).get("source_url") or (job.get("source") or {}).get("url") or ""
+                dedup.register_clip(
+                    job.get("user") or "u_local",
+                    job["id"],
+                    clip["id"],
+                    spoken_words,
+                    creator_id=job.get("creator") or "",
+                    source_url=src_u,
+                    title=clip.get("title") or clip.get("hook") or job.get("title") or "",
+                    start=float(clip["start"]),
+                    end=float(clip["end"]),
+                )
+            except Exception:  # noqa: BLE001
+                pass
             save(job)
             for fn in on_clip_ready:
                 try:
@@ -2077,6 +2104,24 @@ def _run_job(job):
                 else:
                     keep.append(c)
             found = keep
+        if found and o.get("dedup_guard", True) and not o.get("force"):
+            from . import dedup
+            src_u = o.get("source_url") or (src.get("url") if src.get("type") == "url" else "")
+            unique_found = []
+            for c in found:
+                a_s, b_s = float(c["start"]) + shift, float(c["end"]) + shift
+                cw = [w for w in words if a_s - 0.3 <= w["s"] <= b_s + 0.3]
+                if not cw:
+                    cw = [w for w in bw if c["start"] - 0.3 <= w["s"] <= c["end"] + 0.3]
+                pcm_part = audio[max(0, int(a_s * 16000)):min(len(audio), int(b_s * 16000))] if len(audio) else None
+                dup = dedup.check_duplicate(job["user"], cw, pcm_slice=pcm_part, source_url=src_u, start=a_s, end=b_s, job_id=job["id"])
+                if dup and dup.get("score", 0) >= 0.72:
+                    notes.append(f"Skipped duplicate clip at {round(a_s)}s ({dup['reason']} · {dup.get('match_title') or dup.get('match_job_id')}).")
+                    continue
+                if dup:
+                    c["dedup_warning"] = f"Similar to existing clip ({int(round(dup['score'] * 100))}% match)"
+                unique_found.append(c)
+            found = unique_found
         for c in sorted(found, key=lambda x: -float(x.get("score") or 0)):
             c.update(id=f"clip{len(job['clips']) + 1:02d}", start=round(c["start"] + shift, 2),
                      end=round(c["end"] + shift, 2), style=o["style"], layout=o["layout"],
@@ -2149,6 +2194,7 @@ def _run_job(job):
         name = job.get("title") or job["source"].get("name") or "your video"
         notices.add(job.get("user"), "clips", f"{len(clips)} clip{'s' if len(clips) != 1 else ''} ready" if clips else "Nothing clip-worthy found",
                     name, f"/app/creators/{job['creator']}" if job.get("creator") else "/app/videos")
+        notices.push_desktop("clips", f"{len(clips)} clip{'s' if len(clips) != 1 else ''} ready" if clips else "Video finished", name)
     except Exception:  # noqa: BLE001
         pass
     creators.log(job["creator"], f"Video finished with {len(clips)} clips in {round(time.time() - t0)}s: {job['title']}")

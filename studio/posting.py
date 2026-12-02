@@ -81,7 +81,7 @@ def _when(at) -> float:
     return max(t, time.time())
 
 
-def enqueue(job, clip, account_ids, now=False, at=None, day=None, gap_min=None, cap=None) -> list:
+def enqueue(job, clip, account_ids, now=False, at=None, day=None, gap_min=None, cap=None, allow_repost=False) -> list:
     c = creators.get(job["creator"]) or creators.DEFAULTS
     gap_min = c["post_gap_min"] if gap_min is None else gap_min    # a campaign's auto-post brings its own spacing
     cap = c["daily_cap"] if cap is None else cap
@@ -109,6 +109,22 @@ def enqueue(job, clip, account_ids, now=False, at=None, day=None, gap_min=None, 
             if any(p["job"] == job["id"] and p["clip"] == clip["id"] and p["account"] == aid
                    and p["status"] in OPEN + ("posted",) for p in _mine()):
                 continue  # never post the same clip to the same account twice
+            if not allow_repost:
+                try:
+                    from . import dedup
+                    wf = Path(job.get("dir") or "") / "words.json"
+                    cw = clip.get("custom_words") or []
+                    if not cw and wf.is_file():
+                        all_w = json.loads(wf.read_text(encoding="utf-8"))
+                        cw = [w for w in all_w if clip["start"] - 0.3 <= w["s"] <= clip["end"] + 0.3]
+                    src_u = (job.get("options") or {}).get("source_url") or (job.get("source") or {}).get("url") or ""
+                    blk = dedup.is_repost_blocked(ctx.uid(), job["id"], clip["id"], aid, words_or_text=cw, source_url=src_u, start=float(clip.get("start") or 0), end=float(clip.get("end") or 0))
+                    if blk:
+                        raise ValueError(f"Repost Guard blocked duplicate post to {acc['name']}: matches {blk.get('match_title') or 'previously posted clip'}.")
+                except ValueError:
+                    raise
+                except Exception:  # noqa: BLE001
+                    pass
             due = time.time() if now else at if at is not None else _next_slot(aid, gap_min, cap)
             p = {"id": secrets.token_hex(8), "user": ctx.uid(), "job": job["id"], "clip": clip["id"], "creator": job["creator"],
                  "account": aid, "account_name": acc["name"], "platform": acc["platform"], "status": "scheduled",
@@ -117,6 +133,11 @@ def enqueue(job, clip, account_ids, now=False, at=None, day=None, gap_min=None, 
                  "now": bool(now)}     # "Post now" was pressed: it goes out even while posting is paused
             _posts.append(p)
             made.append(p)
+            try:
+                from . import dedup
+                dedup.mark_posted(ctx.uid(), job["id"], clip["id"], aid)
+            except Exception:  # noqa: BLE001
+                pass
         _save()
     for p in made:
         _mirror(p)

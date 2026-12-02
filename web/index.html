@@ -3342,6 +3342,15 @@ textarea.cpg-in{height:auto;padding:8px 12px;resize:vertical}.cpg-in:focus{borde
 /* lighter previews; the picker's filter; the preview video list; boxes drawn on the video */
 .tp9-fill{background-size:cover;background-position:center}
 .tp9-fill img{display:none}
+.tp9-grad{position:absolute;inset:0;background-size:220% 220%;animation:tpGradShift var(--gspd,8s) ease infinite alternate}
+@keyframes tpGradShift{0%{background-position:0% 0%}100%{background-position:100% 100%}}
+.tp9-hook.b-pill{border-radius:999cqw;padding:1.8cqw 5cqw}
+.tp9-hook.b-ribbon{left:0;right:0;width:100%;transform:translateY(-50%);border-radius:0;text-align:center;min-width:0}
+.tp9-hook.b-tag{border-radius:2cqw;padding-left:5.2cqw;box-shadow:inset 2cqw 0 0 var(--tagcol,#FF8B33)}
+.tp9-prog{position:absolute;left:0;right:0;z-index:4;pointer-events:none;overflow:visible}
+.tp9-prog.pill{left:1.6cqw;right:1.6cqw;border-radius:999cqw}
+.tp9-prog-fill{position:absolute;left:0;top:0;bottom:0;width:45%;border-radius:inherit}
+.tp9-prog-knob{position:absolute;top:50%;width:2.2cqw;height:2.2cqw;border-radius:50%;background:#fff;transform:translate(-50%,-50%);box-shadow:0 0 6px rgba(0,0,0,.5)}
 .tpd-card{content-visibility:auto;contain-intrinsic-size:auto 360px}
 .tpd-card[hidden]{display:none}
 .tpd-head .seg{margin-left:12px;flex:none;display:inline-flex}
@@ -4974,7 +4983,8 @@ function drawAdd(variant) {
       <div class="ob wide"><label class="f"><span class="ot" style="margin:0">Campaign requirements for AI viral captions <span style="font-weight:400">(optional)</span></span>
         <textarea id="o_campreq" rows="2" maxlength="2000" placeholder="Add campaign rules (brand @mention, viral hook vibe, CTA like 'Comment FREE', required #hashtags)..."></textarea></label></div>
       <div class="ob"><div class="ot cap-head"><span>Burned-in captions</span>
-        <label><input type="checkbox" id="o_captions" data-caption-toggle checked>With captions on video</label></div></div>
+        <label><input type="checkbox" id="o_captions" data-caption-toggle checked>With captions on video</label>
+        <label style="margin-top:4px"><input type="checkbox" id="o_dedup" checked>Duplicate &amp; Repost Guard</label></div></div>
       <div class="ob"><div class="ot">Part of the video</div><div class="range">
         <label>From<input id="o_from" type="number" min="0" placeholder="start" aria-label="From minute">min</label>${ic("arrowr")}
         <label>To<input id="o_to" type="number" min="0" placeholder="end" aria-label="Up to minute">min</label></div></div>
@@ -5152,6 +5162,8 @@ function jobOptions() {
   if ($("#o_hook")) { o.hook_text = $("#o_hook").value.trim(); o.description_text = $("#o_desc").value.trim(); }
   const capt = $("#o_captions");          // sent when it is off, or changed by hand: otherwise the style and the streamer decide
   if (capt && (!capt.checked || capt.dataset.overridden)) o.captions = capt.checked;
+  const dedupEl = $("#o_dedup");
+  if (dedupEl) o.dedup_guard = !!dedupEl.checked;
   if ($("#o_lang")?.value) o.lang = $("#o_lang").value;      // the language spoken
   if ($("#o_caplang")?.value) o.cap_lang = $("#o_caplang").value;   // the captions' language
   if ($("#o_duallang")?.value) o.dual_lang = $("#o_duallang").value;
@@ -7247,14 +7259,21 @@ function tplAnim(cap, c, within) {
   const i = Math.floor(within), u = (within - i) * TPL_STEP, pop = (c.pop || 112) / 100;
   cap.querySelectorAll("[data-i]").forEach(s => {
     const j = Number(s.dataset.i), base = s.hasAttribute("data-key") ? c.key : c.color;
-    let col = base, sc = 1, box = false;
+    let col = base, sc = 1, box = false, glow = "";
     if (c.anim === "pop") {
       if (j === i) { col = c.hi; sc = u < .09 ? lerp(.94, pop, u / .09) : u < .2 ? lerp(pop, pop - .05, (u - .09) / .11) : pop - .05; }
       else if (j < i) { const v = (within - j - 1) * TPL_STEP; sc = v < .09 ? lerp(pop - .05, 1, v / .09) : 1; }
+    } else if (c.anim === "bounce") {
+      if (j === i) { col = c.hi; const pk = pop + .06; sc = u < .07 ? lerp(.84, pk, u / .07) : u < .15 ? lerp(pk, .96, (u - .07) / .08) : lerp(.96, pop, (u - .15) / .12); }
+      else if (j < i) { const v = (within - j - 1) * TPL_STEP; sc = v < .09 ? lerp(pop, 1, v / .09) : 1; }
+    } else if (c.anim === "karaoke") {
+      if (j === i) { col = c.hi; sc = 1.06; glow = `0 0 ${tplPx(18)} #${c.hi}`; }
+      else if (j < i) { col = c.hi; }
     } else if (c.anim === "fill") {
       if (j < i) col = c.hi; else if (j === i) col = mixHex(base, c.hi, u / .12);
     } else if (c.anim === "box" && j === i) { box = true; sc = u < .08 ? lerp(.92, 1, u / .08) : 1; }
     s.style.color = "#" + col; s.style.transform = sc === 1 ? "" : `scale(${sc.toFixed(3)})`;
+    s.style.textShadow = glow || "";
     s.classList.toggle("bx", box); s.style.background = box ? "#" + c.hi : "";
   });
 }
@@ -7262,30 +7281,37 @@ function tplAnim(cap, c, within) {
 // same code draws the big previews and the tiny one on a chip. `o.play` (a key) keeps its captions moving;
 // `o.video` plays the account's sample video in it (every preview on one clock, so they all move together).
 function tplPrev(look, o = {}) {
-  const g = tplGeo(look), pct = v => (v / 19.2).toFixed(2) + "%", h = look.hook;
+  const g = tplGeo(look), pct = v => (v / 19.2).toFixed(2) + "%", h = look.hook || {};
+  const bf = look.bg_fx || {style: "blur", c1: "0F172A", c2: "7C2D12", speed: 2};
+  const pr = look.progress || {show: false, pos: "bottom", height: 8, color: "FF8B33", bg: "1C1E26", glow: true, style: "gradient"};
   const hookY = h.y != null ? h.y * 19.2 : g.hook;
   const gv = look.game_src ? tplInset(look.game_src) : "";
   const pic = `<img src="${tplSrc("jpg")}" alt="" loading="lazy" decoding="async" style="${gv}">`;
   const mov = o.video ? tplVid(gv) : pic;
-  // the fill behind the video is a picture blurred on the server: blurring in the browser made long pages lag
-  const fill = `<div class="tp9-fill" style="background-image:url('${tplSrc("blur.jpg")}')"></div>`;
+  const fill = bf.style && bf.style !== "blur"
+    ? (bf.style === "dark" ? `<div class="tp9-fill" style="background:#0B0D14"></div>`
+      : `<div class="tp9-fill tp9-grad" style="--gspd:${Math.max(3, 12 - (bf.speed || 2) * 1.6)}s;background:linear-gradient(135deg,#${bf.c1 || "0F172A"} 0%,#${bf.c2 || "7C2D12"} 50%,${bf.style === "aura" ? "#1E1B4B" : "#" + (bf.c1 || "0F172A")} 100%)"></div>`)
+    : `<div class="tp9-fill" style="background-image:url('${tplSrc("blur.jpg")}')"></div>`;
   const vb = o.edit ? ' data-pick="video" data-name="Video"' : "";
   const band = g.stack ? `<div class="tp9-band" style="top:${pct(g.top)};height:${pct(g.h)}"${vb}>${mov}</div>`
-    : look.layout === "crop" ? `<div class="tp9-band full"${vb}>${mov}</div>` : `${fill}<div class="tp9-band" style="top:${pct(g.top)};height:${pct(g.h)}"${vb}>${mov}</div>`;
-  // the cam box: the real cam from the preview video (where it was drawn, else where it was found), else a placeholder;
-  // it plays only in the editor (a page of styles shows its first picture, to stay light)
+    : look.layout === "crop" ? `<div class="tp9-band full"${vb}>${mov}</div>`
+    : look.layout === "split" ? `${fill}<div class="tp9-band" style="top:${bf.style && bf.style !== "blur" ? "1.5%" : "0"};height:${bf.style && bf.style !== "blur" ? "47.5%" : "50%"};left:${bf.style && bf.style !== "blur" ? "2%" : "0"};right:${bf.style && bf.style !== "blur" ? "2%" : "0"};border-radius:${bf.style && bf.style !== "blur" ? "1.6cqw" : "0"}"${vb}>${mov}</div><div class="tp9-band" style="top:${bf.style && bf.style !== "blur" ? "51%" : "50%"};height:${bf.style && bf.style !== "blur" ? "47.5%" : "50%"};left:${bf.style && bf.style !== "blur" ? "2%" : "0"};right:${bf.style && bf.style !== "blur" ? "2%" : "0"};border-radius:${bf.style && bf.style !== "blur" ? "1.6cqw" : "0"}"${vb}>${mov}</div>`
+    : `${fill}<div class="tp9-band" style="top:${pct(g.top)};height:${pct(g.h)}"${vb}>${mov}</div>`;
   const m = look.cam, sc = look.cam_src || S.tpl.sample_cam, view = sc ? tplInset(sc) : "";
   const real = sc ? (o.video === "full" ? tplVid(view) : `<img src="${tplSrc("jpg")}" alt="" decoding="async" style="${view}">`) : "";
-  // corners: % of the cam box's shorter side (50: fully round), as the clip draws them
   const cs = look.cam_style || {}, cst = (cs.r && m ? `border-radius:${tplPx(Math.min(cs.r, 50) / 100 * Math.min(m.w * 10.8, m.h * 19.2))};` : "") + (cs.bw ? `--cb:inset 0 0 0 ${tplPx(cs.bw)} #${cs.bc || "FFFFFF"};` : "");
   const cam = m ? `<div class="tp9-cam${o.edit ? " drag" : ""}${g.stack ? " stack" : ""}${real ? " real" : ""}${cs.r || cs.bw ? " styled" : ""}" data-drag="cam" data-name="Streamer cam" style="left:${m.x}%;top:${m.y}%;width:${m.w}%;height:${m.h}%;${cst}">${real || CAM_ART}${o.mini ? "" : "<b>Streamer cam</b>"}${o.edit ? `${RS}` : ""}</div>` : "";
-  const hf = h.font || "Poppins ExtraBold", hst = `top:${pct(hookY)};font-family:'pcf ${esc(hf)}',sans-serif;font-size:${tplPx((h.size || 96) * (S.tpl.hk?.[hf] || 1) * (S.tpl.em?.[hf] || .57))};color:#${h.color || "0E1014"};`
+  const hf = h.font || "Poppins ExtraBold", bCls = h.banner && h.banner !== "box" ? ` b-${esc(h.banner)}` : "";
+  const hst = `top:${pct(hookY)};font-family:'pcf ${esc(hf)}',sans-serif;font-size:${tplPx((h.size || 96) * (S.tpl.hk?.[hf] || 1) * (S.tpl.em?.[hf] || .57))};color:#${h.color || "0E1014"};--tagcol:#${h.color || "FF8B33"};`
     + (h.bg === false ? "background:none;" : `background:#${h.bgc || "FFFFFF"};`)
     + ((h.outline ?? (h.bg === false ? 6 : 0)) ? `-webkit-text-stroke:${tplPx((h.outline ?? 6) * 2)} #000;paint-order:stroke fill;` : "-webkit-text-stroke:0;");
-  const hook = h.show ? `<div class="tp9-hook${o.edit ? " drag" : ""}" data-drag="hook" data-name="Heading" style="${hst}">${o.mini ? "" : h.upper ? "HE ACTUALLY DID IT 😭" : "he actually did it 😭"}</div>` : "";
+  const hook = h.show ? `<div class="tp9-hook${bCls}${o.edit ? " drag" : ""}" data-drag="hook" data-name="Heading" style="${hst}">${o.mini ? "" : h.upper ? "HE ACTUALLY DID IT 😭" : "he actually did it 😭"}</div>` : "";
+  const pH = tplPx(Math.max(4, pr.height || 8)), pPos = pr.pos === "top" ? `top:${tplPx(14)}` : `bottom:${tplPx(14)}`;
+  const pGlow = pr.glow ? `box-shadow:0 0 ${tplPx(12)} #${pr.color || "FF8B33"};` : "";
+  const prog = pr.show ? `<div class="tp9-prog${pr.style === "pill" ? " pill" : ""}" style="${pPos};height:${pH};background:#${pr.bg || "1C1E26"}99"><div class="tp9-prog-fill" style="background:#${pr.color || "FF8B33"};${pGlow}"></div>${pr.style === "pill" ? `<div class="tp9-prog-knob" style="left:45%"></div>` : ""}</div>` : "";
   if (o.play) S.tplPlay[o.play] = look;
   const n = Math.max(1, Math.min(look.cap.per, 5)), group = o.play ? Math.floor(performance.now() / 1000 / TPL_STEP / n) : null;
-  return `<div class="tp9${o.mini ? " mini" : ""}${o.focus ? " f-" + o.focus : ""}"${o.play ? ` data-play="${esc(o.play)}"` : ""}>${band}${cam}${hook}${tplCap(look, {...o, group})}${o.edit ? `<div class="tp9-guide" hidden></div>` : ""}</div>`;
+  return `<div class="tp9${o.mini ? " mini" : ""}${o.focus ? " f-" + o.focus : ""}"${o.play ? ` data-play="${esc(o.play)}"` : ""}>${band}${cam}${hook}${tplCap(look, {...o, group})}${prog}${o.edit ? `<div class="tp9-guide" hidden></div>` : ""}</div>`;
 }
 // One clock for every preview on the page: the words move on every TPL_STEP seconds, and the sample videos are
 // kept at the same point, so a page of styles plays as one.
@@ -7311,6 +7337,12 @@ function tplWatch() { $$(".tp9[data-play]:not([data-io]),video.tpv:not([data-io]
       cap.outerHTML = tplCap(look, {group, edit: key === "edit"}); cap = p.querySelector(":scope > .tp9-cap");
     }
     if (c.anim !== "none") tplAnim(cap, c, k - group * n);
+    const prEl = p.querySelector(":scope > .tp9-prog");
+    if (prEl) {
+      const pct = (((T % 6) / 6) * 100).toFixed(2) + "%";
+      const fill = prEl.querySelector(".tp9-prog-fill"); if (fill) fill.style.width = pct;
+      const knob = prEl.querySelector(".tp9-prog-knob"); if (knob) knob.style.left = pct;
+    }
   }
   const tick = Math.floor(T * 4);
   if (tick !== S.tplK) {                           // four times a second: new previews, and the videos kept together
@@ -7463,8 +7495,14 @@ const LAYOUT_PRESETS = [
 const same = (a, b) => Object.keys(b).every(k => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
 const CAM_AT = {top: {x: 0, y: 0, w: 100, h: 40}, bottom: {x: 0, y: 60, w: 100, h: 40}, corner: {x: 4, y: 4, w: 44, h: 17}};
 const TPL_COLORS = ["FFFFFF", "FFF000", "FFE600", "FF8B33", "FF3C3C", "FF2E63", "A78BFA", "6BD7FF", "4ADE80", "0E1014"];
+function ensureLook(l) {
+  l.progress ||= {show: false, pos: "bottom", height: 8, color: "FF8B33", bg: "1C1E26", glow: true, style: "gradient"};
+  l.bg_fx ||= {style: "blur", c1: "0F172A", c2: "7C2D12", speed: 2};
+  l.hook ||= {}; l.hook.banner ||= "box";
+  return l;
+}
 function tplOpen(t, copy, quiet) {
-  S.tplEdit = {id: copy ? null : t.id, name: copy ? `${t.name} copy` : t.name, look: JSON.parse(JSON.stringify(t.look)), tab: "captions", dirty: !!copy};
+  S.tplEdit = {id: copy ? null : t.id, name: copy ? `${t.name} copy` : t.name, look: ensureLook(JSON.parse(JSON.stringify(t.look))), tab: "captions", dirty: !!copy};
   S.styv = copy ? "new" : t.id;
   if (!quiet) remember("styles", S.styv);
   drawTplTab();
@@ -7507,12 +7545,12 @@ function tplPaint() {
   const focus = E.tab === "heading" ? "hook" : E.tab === "captions" ? "cap" : "video";
   const old = st.querySelector(".tp9"), vid = st.querySelector("video.tpv");
   // the same layout: only the words and the heading change, so the video keeps playing
-  const key = E.look.layout + JSON.stringify([E.look.cam, E.look.cam_style, E.look.cam_src, E.look.game_src]);
+  const key = E.look.layout + JSON.stringify([E.look.cam, E.look.cam_style, E.look.cam_src, E.look.game_src, E.look.bg_fx, E.look.progress]);
   if (old && old.dataset.layout === key) {   // (the loop redraws the captions on its next frame)
     const fresh = document.createElement("div"); fresh.innerHTML = tplPrev(E.look, {edit: true, play: "edit", focus});
     const n = fresh.firstElementChild;
     old.className = n.className;
-    for (const sel of [".tp9-hook", ".tp9-cap"]) { const a = old.querySelector(":scope > " + sel), b = n.querySelector(":scope > " + sel);
+    for (const sel of [".tp9-hook", ".tp9-cap", ".tp9-prog"]) { const a = old.querySelector(":scope > " + sel), b = n.querySelector(":scope > " + sel);
       if (a && b) a.replaceWith(b); else if (a) a.remove(); else if (b) old.querySelector(":scope > .tp9-guide").before(b); }
     return;
   }
@@ -7520,7 +7558,7 @@ function tplPaint() {
   st.querySelector(".tp9").dataset.layout = key;
 }
 function tplCtl() {
-  const E = S.tplEdit, c = E.look.cap, box = $("#tpectl"); if (!box) return;
+  const E = S.tplEdit; ensureLook(E.look); const c = E.look.cap, pr = E.look.progress, bf = E.look.bg_fx, box = $("#tpectl"); if (!box) return;
   const tile = (path, v, inner, on, title = "") => `<button type="button" class="tpe-opt${on ? " on" : ""}" data-tf="${path}" data-v="${esc(v)}" aria-pressed="${on}"${title ? ` title="${esc(title)}"` : ""}>${inner}</button>`;
   const colors = (path, label) => { const cur = path.split(".").reduce((o, k) => o[k], E.look);
     return `<div class="tpe-row"><span>${label}</span><div class="tpe-sw">${TPL_COLORS.map(x => `<button type="button" class="swc${x === cur ? " on" : ""}" style="background:#${x}" data-tf="${path}" data-v="${x}" aria-label="#${x}"></button>`).join("")}
@@ -7535,7 +7573,7 @@ function tplCtl() {
   // a caption preset as its captions alone, as big as the tile allows (fewer words at a time, bigger), still moving
   const capSample = (v, i) => {
     const per = Math.max(1, Math.min(v.per, 5)), key = `pre-captions-${i}`;
-    const L = {...E.look, cap: {...c, ...v, y: 50}, hook: {...E.look.hook, show: false}, layout: "crop", cam: null,
+    const L = {...E.look, cap: {...c, ...v, y: 50}, hook: {...E.look.hook, show: false}, progress: {show: false}, layout: "crop", cam: null,
                // as big as fits: about 5.5 letters a word, each about 0.62 of the letter size, in 88% of the tile
                _zoom: Math.min(3, 88 / ((v.size * (S.tpl.em?.[v.font] || .72) / 10.8) * 0.62 * per * 5.5))};
     S.tplPlay[key] = L;
@@ -7544,8 +7582,8 @@ function tplCtl() {
   // a heading preset as the heading itself, big enough to read, on a picture of the video
   const hookSample = v => `<span class="hps" style="background-image:url('${tplSrc("blur.jpg")}')"><span style="font-family:'pcf ${esc(v.font)}',sans-serif;color:#${v.color};${v.bg ? `background:#${v.bgc};` : ""}${v.outline ? `-webkit-text-stroke:${v.outline / 3}px #000;paint-order:stroke fill;` : ""}">He did it</span></span>`;
   if (E.tab === "captions") {
-    const pre = presets(CAP_PRESETS, c, v => ({...E.look, cap: {...c, ...v}, hook: {...E.look.hook, show: false}, layout: "crop", cam: null}));
-    const anim = Object.entries(S.tpl.anims || {}).map(([k, l]) => tile("cap.anim", k, `${tplPrev({...E.look, cap: {...c, anim: k, per: 2, y: 50, size: Math.max(c.size, 150)}, hook: {show: false}, layout: "crop"}, {mini: true, play: "anim-" + k})}<em>${esc(l)}</em>`, c.anim === k)).join("");
+    const pre = presets(CAP_PRESETS, c, v => ({...E.look, cap: {...c, ...v}, hook: {...E.look.hook, show: false}, progress: {show: false}, layout: "crop", cam: null}));
+    const anim = Object.entries(S.tpl.anims || {}).map(([k, l]) => tile("cap.anim", k, `${tplPrev({...E.look, cap: {...c, anim: k, per: 2, y: 50, size: Math.max(c.size, 150)}, hook: {show: false}, progress: {show: false}, layout: "crop"}, {mini: true, play: "anim-" + k})}<em>${esc(l)}</em>`, c.anim === k)).join("");
     if (c.show === false) { box.innerHTML = `<div class="tpe-sec">${toggle("cap.show", "Show the captions", false)}</div>`; return; }
     box.innerHTML = `<div class="tpe-sec">${toggle("cap.show", "Show the captions", true)}</div>${pre}<div class="tpe-sec"><h4>Animation</h4><div class="tpe-anims">${anim}</div></div>
       <div class="tpe-sec"><h4>Font</h4>${fonts("cap.font")}</div>
@@ -7554,12 +7592,20 @@ function tplCtl() {
       <div class="tpe-sec"><h4>Size and shape</h4>${range("cap.size", "Size", 60, 200, c.size, v => v < 95 ? "Small" : v < 140 ? "Medium" : "Large")}
         ${range("cap.outline", "Outline", 0, 14, c.outline, v => v ? v : "None")}${toggle("cap.shadow", "Shadow", c.shadow)}
         <div class="tpe-row"><span>Words at a time</span><div class="seg tpe-per">${[1, 2, 3, 4, 5].map(v => `<button type="button" data-tf="cap.per" data-v="${v}" aria-pressed="${c.per === v}">${v}</button>`).join("")}</div></div>
-        ${toggle("cap.upper", "Capital letters", c.upper)}${place("cap.y", c.y)}</div>`;
+        ${toggle("cap.upper", "Capital letters", c.upper)}${place("cap.y", c.y)}</div>
+      <div class="tpe-sec"><h4>Animated Progress Bar</h4>
+        ${toggle("progress.show", "Show animated progress bar", !!pr.show)}
+        ${pr.show ? `<div class="tpe-row"><span>Position</span><div class="seg"><button type="button" data-tf="progress.pos" data-v="top" aria-pressed="${pr.pos === "top"}">Top</button><button type="button" data-tf="progress.pos" data-v="bottom" aria-pressed="${pr.pos !== "top"}">Bottom</button></div></div>
+        <div class="tpe-row"><span>Bar style</span><div class="seg">${[["solid", "Solid"], ["gradient", "Gradient"], ["pill", "Pill + Knob"]].map(([k, l]) => `<button type="button" data-tf="progress.style" data-v="${k}" aria-pressed="${pr.style === k}">${l}</button>`).join("")}</div></div>
+        ${range("progress.height", "Thickness", 4, 20, pr.height || 8, v => v + " px")}
+        ${colors("progress.color", "Bar colour")}${colors("progress.bg", "Track colour")}
+        ${toggle("progress.glow", "Neon glow", !!pr.glow)}` : ""}</div>`;
   } else if (E.tab === "heading") {
     const h = E.look.hook;
-    const pre = presets(HOOK_PRESETS, {...h, outline: h.outline ?? (h.bg ? 0 : 6)}, v => ({...E.look, hook: {...h, ...v, show: true, y: 50}, cap: {...c, y: 85}, layout: "crop", cam: null}));
+    const pre = presets(HOOK_PRESETS, {...h, outline: h.outline ?? (h.bg ? 0 : 6)}, v => ({...E.look, hook: {...h, ...v, show: true, y: 50}, cap: {...c, y: 85}, progress: {show: false}, layout: "crop", cam: null}));
     box.innerHTML = `<div class="tpe-sec">${toggle("hook.show", "Show the heading", h.show)}</div>
-      ${h.show ? `${pre}<div class="tpe-sec"><h4>Font</h4>${fonts("hook.font")}</div>
+      ${h.show ? `${pre}<div class="tpe-sec"><h4>Banner Style</h4><div class="seg">${[["box", "Card"], ["pill", "Pill"], ["ribbon", "Ribbon"], ["tag", "Accent Tag"]].map(([k, l]) => `<button type="button" data-tf="hook.banner" data-v="${k}" aria-pressed="${(h.banner || "box") === k}">${l}</button>`).join("")}</div></div>
+      <div class="tpe-sec"><h4>Font</h4>${fonts("hook.font")}</div>
       <div class="tpe-sec"><h4>Colours</h4>${colors("hook.color", "Text")}${toggle("hook.bg", "Box behind the heading", h.bg)}${h.bg ? colors("hook.bgc", "Box colour") : ""}
         ${range("hook.outline", "Outline", 0, 14, h.outline ?? (h.bg ? 0 : 6), v => v ? v : "None")}</div>
       <div class="tpe-sec"><h4>Size and letters</h4>${range("hook.size", "Size", 60, 160, h.size || 96, v => v < 85 ? "Small" : v < 115 ? "Medium" : "Large")}${toggle("hook.upper", "Capital letters", !!h.upper)}</div>
@@ -7570,6 +7616,9 @@ function tplCtl() {
     const m = E.look.cam, at = (k, l, v) => `<button type="button" class="btn sm${m && JSON.stringify(m) === JSON.stringify(v) ? " primary" : ""}" data-act="tplcam" data-k="${k}">${l}</button>`;
     const pre = presets(LAYOUT_PRESETS, E.look, v => ({...E.look, ...v, hook: {...E.look.hook, show: false}}));
     box.innerHTML = `${pre}<div class="tpe-sec"><h4>Video</h4><div class="tpe-lays">${lay}</div>${m && tplGeo(E.look).stack ? `<p class="tpe-note">The cam fills the full width, so the game fills the rest of the screen.</p>` : ""}</div>
+      <div class="tpe-sec"><h4>Background Fill Effect</h4><p class="tpe-note">Used behind Blur, Split Screen, Zoom, and Fit frames.</p>
+        <div class="seg">${[["blur", "Blur"], ["gradient", "Gradient"], ["aura", "Aura Glow"], ["dark", "Studio Dark"]].map(([k, l]) => `<button type="button" data-tf="bg_fx.style" data-v="${k}" aria-pressed="${bf.style === k}">${l}</button>`).join("")}</div>
+        ${(bf.style === "gradient" || bf.style === "aura") ? `${colors("bg_fx.c1", "Gradient start")}${colors("bg_fx.c2", "Gradient end")}${range("bg_fx.speed", "Motion speed", 1, 5, bf.speed || 2, v => v + "x")}` : ""}</div>
       <div class="tpe-sec"><h4>Streamer cam</h4>${m ? `<p class="tpe-note">Your streamer's camera goes in this box. Drag it to move it, pull its corner to resize it.</p>
         <div class="tpe-cam">${at("top", "Top half", CAM_AT.top)}${at("bottom", "Bottom half", CAM_AT.bottom)}${at("corner", "Corner", CAM_AT.corner)}<span class="grow"></span><button type="button" class="btn sm ghost" data-act="tplcam" data-k="off">${ic("trash")}Remove</button></div>
         ${range("cam_style.r", "Rounded corners", 0, 50, E.look.cam_style.r, v => Number(v) >= 50 ? "Round" : Number(v) ? v + "%" : "None")}
@@ -7585,13 +7634,14 @@ function tplCtl() {
   }
 }
 function tplSet(path, v) {
+  ensureLook(S.tplEdit.look);
   const ks = path.split("."), last = ks.pop(), o = ks.reduce((x, k) => x[k], S.tplEdit.look);
-  o[last] = v; S.tplEdit.dirty = true; tplPaint();
+  o[last] = last === "height" || last === "speed" ? Number(v) : v; S.tplEdit.dirty = true; tplPaint();
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("#tpectl [data-tf]"); if (!b || !S.tplEdit) return;
   const v = b.dataset.v, path = b.dataset.tf;
-  tplSet(path, path === "cap.per" ? Number(v) : v); tplCtl();
+  tplSet(path, path === "cap.per" || path === "progress.height" || path === "bg_fx.speed" ? Number(v) : v); tplCtl();
 });
 document.addEventListener("input", e => {
   const t = e.target; if (!S.tplEdit) return;
@@ -7599,7 +7649,8 @@ document.addEventListener("input", e => {
   if (t.dataset.tr === "cam_style.bw" && (Number(t.value) > 0) !== (S.tplEdit.look.cam_style?.bw > 0)) { tplSet(t.dataset.tr, Number(t.value)); return tplCtl(); }
   if (t.dataset.tr) { tplSet(t.dataset.tr, Number(t.value)); const b = t.nextElementSibling; if (b) b.textContent = t.dataset.tr === "cap.size" ? (t.value < 95 ? "Small" : t.value < 140 ? "Medium" : "Large") : t.dataset.tr === "hook.size" ? (t.value < 85 ? "Small" : t.value < 115 ? "Medium" : "Large")
     : t.dataset.tr === "cam_style.r" ? (Number(t.value) >= 50 ? "Round" : Number(t.value) ? t.value + "%" : "None")
-    : t.dataset.tr === "cam_style.bw" ? (Number(t.value) ? t.value + " px" : "None") : (Number(t.value) || "None"); }
+    : t.dataset.tr === "cam_style.bw" || t.dataset.tr === "progress.height" ? (Number(t.value) ? t.value + " px" : "None")
+    : t.dataset.tr === "bg_fx.speed" ? t.value + "x" : (Number(t.value) || "None"); }
   if (t.dataset.tc) { tplSet(t.dataset.tc, t.value.slice(1).toUpperCase()); }
 });
 document.addEventListener("change", e => {
@@ -7936,27 +7987,34 @@ async function drawSettings(bodyOnly, perfRefresh) {
               <option value="parakeet" ${cfg.engine === "parakeet" ? "selected" : ""}>Sherpa-ONNX Parakeet (Ultra-fast English CPU transducer)</option>
             </select>
           </label>
-          <label class="f">Model size
+          <label class="f">Model size (active: <b>${esc(cfg.effective_model_size || cfg.model_size || "auto")}</b>)
             <select id="cfg_model_size">
+              <option value="auto" ${(!cfg.model_size || cfg.model_size === "auto") ? "selected" : ""}>Auto-Best (Use highest-accuracy GPU/CPU model installed)</option>
               <option value="tiny" ${cfg.model_size === "tiny" ? "selected" : ""}>tiny (~75MB, fastest, lower accuracy)</option>
-              <option value="base" ${cfg.model_size === "base" ? "selected" : ""}>base (~145MB, recommended balance)</option>
+              <option value="base" ${cfg.model_size === "base" ? "selected" : ""}>base (~145MB, lightweight balance)</option>
               <option value="small" ${cfg.model_size === "small" ? "selected" : ""}>small (~480MB, superior accuracy)</option>
               <option value="medium" ${cfg.model_size === "medium" ? "selected" : ""}>medium (~1.5GB, high precision)</option>
               <option value="large-v3" ${cfg.model_size === "large-v3" ? "selected" : ""}>large-v3 (~3GB, state-of-the-art multilingual)</option>
             </select>
           </label>
           <div class="two">
-            <label class="f">Beam size<input id="cfg_beam_size" type="number" min="1" max="10" value="${cfg.beam_size || 3}"></label>
+            <label class="f">Beam size<input id="cfg_beam_size" type="number" min="1" max="10" value="${cfg.beam_size || 5}"></label>
             <label class="f">Compute type
               <select id="cfg_compute_type">
-                <option value="int8" ${cfg.compute_type === "int8" ? "selected" : ""}>int8 (Fast, low RAM)</option>
+                <option value="int8_float16" ${(cfg.compute_type || "int8_float16") === "int8_float16" ? "selected" : ""}>int8_float16 (Recommended for RTX GPU)</option>
+                <option value="int8" ${cfg.compute_type === "int8" ? "selected" : ""}>int8 (Fast CPU / Low VRAM)</option>
+                <option value="float16" ${cfg.compute_type === "float16" ? "selected" : ""}>float16 (Full FP16 GPU)</option>
                 <option value="float32" ${cfg.compute_type === "float32" ? "selected" : ""}>float32</option>
               </select>
             </label>
           </div>
           <label class="sw span">
             <input type="checkbox" id="cfg_vad" ${cfg.vad_filter ? "checked" : ""}>
-            <span>Voice Activity Detection (VAD) Filtering<small>Silero VAD suppresses music, background noise, and silence hallucinations.</small></span>
+            <span>Voice Activity Detection (VAD) Filtering<small>Sensitive Silero VAD suppresses silence hallucinations without clipping soft or fast words.</small></span>
+          </label>
+          <label class="sw span">
+            <input type="checkbox" id="cfg_roman_any" ${cfg.romanize_any !== false ? "checked" : ""}>
+            <span>Exact Word-by-Word Roman English Output (Any Language)<small>Automatically converts Hindi, Marathi, Punjabi, Gujarati, Tamil, Bengali, Arabic, Japanese, Korean &amp; more into readable English alphabets word-for-word without translating meaning.</small></span>
           </label>
           <label class="f span">Custom Vocabulary & Proper Nouns
             <textarea id="cfg_vocab" rows="3" placeholder="Creator names, technical terms, brands separated by commas">${esc((cfg.custom_vocabulary || []).join(", "))}</textarea>
@@ -9710,9 +9768,10 @@ document.addEventListener("click", async e => {
       const payload = {
         engine: $("#cfg_engine").value,
         model_size: $("#cfg_model_size").value,
-        beam_size: Number($("#cfg_beam_size").value) || 3,
+        beam_size: Number($("#cfg_beam_size").value) || 5,
         compute_type: $("#cfg_compute_type").value,
         vad_filter: $("#cfg_vad").checked,
+        romanize_any: $("#cfg_roman_any")?.checked !== false,
         custom_vocabulary: $("#cfg_vocab").value.split(",").map(s => s.trim()).filter(Boolean)
       };
       await send("/api/transcription/settings", payload, "PUT");

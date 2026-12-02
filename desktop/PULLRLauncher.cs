@@ -36,6 +36,13 @@ namespace PullrDesktop
         private static int _cmdPid = 0;
         private static Process _browserProc;
         private static NotifyIcon _trayIcon;
+        private static ToolStripMenuItem _statusTrayItem;
+        private static ToolStripMenuItem _keepTrayItem;
+        private static bool _minimizeToTrayOnClose = true;
+        private static bool _trayHintShown = false;
+        private static int _activeVideos = 0;
+        private static int _activeClips = 0;
+        private static int _lastAlertId = 0;
         private static int _activePort = 8765;
         private static string _controlToken = "";
         private static string _backendState = "Starting";
@@ -305,12 +312,27 @@ namespace PullrDesktop
 
                 if (!_headless && _browserProc != null && _browserProc.HasExited)
                 {
-                    // Brave app process exited: make sure no PULLR Brave window remains before stopping backend
+                    // Brave app process exited: keep running in tray if background tray mode or active jobs exist
                     if (!IsPullrBraveWindowOpen())
                     {
-                        Log("INFO", "PULLR Brave window closed by user.");
-                        timer.Stop();
-                        ShutdownAndExit();
+                        if (_minimizeToTrayOnClose || _activeVideos > 0 || _activeClips > 0)
+                        {
+                            _browserProc = null;
+                            if (!_trayHintShown)
+                            {
+                                _trayHintShown = true;
+                                string msg = (_activeVideos > 0 || _activeClips > 0)
+                                    ? "Processing continues in the background (" + _activeVideos + " video, " + _activeClips + " clips). Double-click tray icon to reopen."
+                                    : "PULLR minimized to Windows system tray. Double-click tray icon to reopen.";
+                                ShowNotification("PULLR Running in Tray", msg);
+                            }
+                        }
+                        else
+                        {
+                            Log("INFO", "PULLR Brave window closed by user.");
+                            timer.Stop();
+                            ShutdownAndExit();
+                        }
                     }
                 }
             };
@@ -355,9 +377,28 @@ namespace PullrDesktop
         private static void SetState(string state, int port)
         {
             _backendState = state;
+            UpdateTrayStatus();
+        }
+
+        private static void UpdateTrayStatus()
+        {
+            string jobTxt = (_activeVideos > 0 || _activeClips > 0)
+                ? (" · " + _activeVideos + " vid / " + _activeClips + " clips")
+                : "";
+            string tip = "PULLR Studio (" + _backendState + (_activePort > 0 ? " :" + _activePort : "") + jobTxt + ")";
+            if (tip.Length > 63) tip = tip.Substring(0, 63);
             if (_trayIcon != null)
             {
-                try { _trayIcon.Text = "PULLR Studio (" + state + (port > 0 ? " · :" + port : "") + ")"; }
+                try { _trayIcon.Text = tip; } catch { }
+            }
+            if (_statusTrayItem != null)
+            {
+                try
+                {
+                    _statusTrayItem.Text = (_activeVideos > 0 || _activeClips > 0)
+                        ? ("Working: " + _activeVideos + " video(s), " + _activeClips + " clip(s) queued")
+                        : ("Backend " + _backendState + " (Idle)");
+                }
                 catch { }
             }
         }
@@ -647,7 +688,7 @@ namespace PullrDesktop
             pid = 0;
             try
             {
-                var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/healthz");
+                var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/healthz?after_alert=" + _lastAlertId);
                 req.Method = "GET";
                 req.Proxy = null;
                 req.Timeout = 1000;
@@ -658,6 +699,21 @@ namespace PullrDesktop
                     string body = sr.ReadToEnd();
                     Match pm = Regex.Match(body, @"""pid""\s*:\s*(\d+)");
                     if (pm.Success) int.TryParse(pm.Groups[1].Value, out pid);
+                    Match vm = Regex.Match(body, @"""videos""\s*:\s*(\d+)");
+                    if (vm.Success) int.TryParse(vm.Groups[1].Value, out _activeVideos);
+                    Match cm = Regex.Match(body, @"""clips_waiting""\s*:\s*(\d+)");
+                    if (cm.Success) int.TryParse(cm.Groups[1].Value, out _activeClips);
+                    Match sm = Regex.Match(body, @"""alert_seq""\s*:\s*(\d+)");
+                    if (sm.Success)
+                    {
+                        int newSeq;
+                        if (int.TryParse(sm.Groups[1].Value, out newSeq) && newSeq > _lastAlertId)
+                        {
+                            DispatchHealthAlerts(body);
+                            _lastAlertId = newSeq;
+                        }
+                    }
+                    UpdateTrayStatus();
                     return resp.StatusCode == HttpStatusCode.OK && body.Contains("\"ok\"") && body.Contains("pullr");
                 }
             }
@@ -665,6 +721,65 @@ namespace PullrDesktop
             {
                 return false;
             }
+        }
+
+        private static void DispatchHealthAlerts(string healthJson)
+        {
+            try
+            {
+                foreach (Match m in Regex.Matches(healthJson, @"""title""\s*:\s*""([^""]*)""\s*,\s*""body""\s*:\s*""([^""]*)"""))
+                {
+                    string title = Regex.Unescape(m.Groups[1].Value);
+                    string msg = Regex.Unescape(m.Groups[2].Value);
+                    ShowNotification(title, msg);
+                }
+            }
+            catch { }
+        }
+
+        private static void ShowNotification(string title, string body)
+        {
+            string t = string.IsNullOrEmpty(title) ? "PULLR Studio" : title;
+            string b = string.IsNullOrEmpty(body) ? "Task update" : body;
+            try
+            {
+                if (_trayIcon != null && _trayIcon.Visible)
+                {
+                    _trayIcon.BalloonTipTitle = t;
+                    _trayIcon.BalloonTipText = b;
+                    _trayIcon.BalloonTipIcon = ToolTipIcon.Info;
+                    _trayIcon.ShowBalloonTip(6000);
+                }
+            }
+            catch { }
+            // Native Windows 10/11 Toast Notification in background thread (non-blocking)
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    string safeT = t.Replace("'", "''").Replace("<", "").Replace(">", "").Replace("&", "and");
+                    string safeB = b.Replace("'", "''").Replace("<", "").Replace(">", "").Replace("&", "and");
+                    string ps = "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; " +
+                                "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null; " +
+                                "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument; " +
+                                "$xml.LoadXml('<toast><visual><binding template=\"ToastText02\"><text id=\"1\">" + safeT + "</text><text id=\"2\">" + safeB + "</text></binding></visual></toast>'); " +
+                                "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml); " +
+                                "$appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'; " +
+                                "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show($toast)";
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = "powershell.exe",
+                        Arguments = "-NoProfile -NonInteractive -WindowStyle Hidden -Command \"" + ps.Replace("\"", "\\\"") + "\"",
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                    };
+                    using (var p = Process.Start(psi))
+                    {
+                        if (p != null) p.WaitForExit(3500);
+                    }
+                }
+                catch { }
+            });
         }
 
         private static bool StartBackend(string pythonExe, string sitePackages, string ffmpegDir, int port, string controlToken, bool headless)
@@ -865,6 +980,9 @@ namespace PullrDesktop
                 Icon icon = File.Exists(icoPath) ? new Icon(icoPath) : SystemIcons.Application;
 
                 var menu = new ContextMenuStrip();
+                _statusTrayItem = new ToolStripMenuItem("Backend Running (Idle)") { Enabled = false };
+                menu.Items.Add(_statusTrayItem);
+                menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add("Open PULLR (Brave)", null, (s, e) =>
                 {
                     if (!FocusExistingWindow())
@@ -874,6 +992,19 @@ namespace PullrDesktop
                             MessageBox.Show(err, "Brave Browser Required", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
                 });
+                menu.Items.Add("Minimize to Tray (Keep Running)", null, (s, e) =>
+                {
+                    try
+                    {
+                        if (_browserProc != null && !_browserProc.HasExited) _browserProc.CloseMainWindow();
+                    }
+                    catch { }
+                    ShowNotification("PULLR Running in Tray", "Jobs keep rendering cleanly in the background. Double-click tray icon to reopen.");
+                });
+                _keepTrayItem = new ToolStripMenuItem("Keep Running in Tray on Window Close") { Checked = _minimizeToTrayOnClose, CheckOnClick = true };
+                _keepTrayItem.CheckedChanged += (s, e) => { _minimizeToTrayOnClose = _keepTrayItem.Checked; };
+                menu.Items.Add(_keepTrayItem);
+                menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add("Open Data Folder", null, (s, e) =>
                 {
                     Process.Start(new ProcessStartInfo("explorer.exe", _dataDir) { UseShellExecute = true });
@@ -883,14 +1014,22 @@ namespace PullrDesktop
                     Process.Start(new ProcessStartInfo("explorer.exe", _logDir) { UseShellExecute = true });
                 });
                 menu.Items.Add(new ToolStripSeparator());
-                menu.Items.Add("Quit PULLR", null, (s, e) => ShutdownAndExit());
+                menu.Items.Add("Quit PULLR (Stop Backend)", null, (s, e) => ShutdownAndExit());
 
                 _trayIcon = new NotifyIcon
                 {
                     Icon = icon,
-                    Text = "PULLR Studio (" + _backendState + " · 127.0.0.1:" + _activePort + ")",
+                    Text = "PULLR Studio (" + _backendState + " :" + _activePort + ")",
                     ContextMenuStrip = menu,
                     Visible = true,
+                };
+                _trayIcon.BalloonTipClicked += (s, e) =>
+                {
+                    if (!FocusExistingWindow())
+                    {
+                        string err;
+                        LaunchBraveWindow("http://127.0.0.1:" + _activePort + "/app/videos", out err);
+                    }
                 };
                 _trayIcon.DoubleClick += (s, e) =>
                 {

@@ -270,6 +270,24 @@ bulk_batch_items = sa.Table(
     sa.Column("updated_at", sa.Float, nullable=False),
 )
 
+clip_fingerprints = sa.Table(
+    "clip_fingerprints", meta,
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("user_id", sa.String(64), nullable=False, index=True),
+    sa.Column("creator_id", sa.String(64), default="", index=True),
+    sa.Column("source_url", sa.String(600), default="", index=True),
+    sa.Column("job_id", sa.String(80), default="", index=True),
+    sa.Column("clip_id", sa.String(64), default=""),
+    sa.Column("title", sa.String(256), default=""),
+    sa.Column("start_sec", sa.Float, default=0.0),
+    sa.Column("end_sec", sa.Float, default=0.0),
+    sa.Column("text_hash", sa.String(64), default="", index=True),
+    sa.Column("shingles_json", sa.Text, default="[]"),
+    sa.Column("audio_fp", sa.String(128), default=""),
+    sa.Column("posted_accounts_json", sa.Text, default="[]"),
+    sa.Column("created_at", sa.Float, nullable=False),
+)
+
 
 def init():
     meta.create_all(engine)

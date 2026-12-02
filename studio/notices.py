@@ -2,6 +2,7 @@
 
 Things worth knowing about without watching the screen: recordings starting, finishing or failing, clips
 ready, posts that failed."""
+import threading
 import time
 
 import sqlalchemy as sa
@@ -10,6 +11,34 @@ from . import ctx, db
 
 KEEP = 100   # newest notifications kept per person
 _unread: dict = {}   # user -> (when counted, count)
+_desktop_lock = threading.Lock()
+_desktop_seq = 0
+_desktop_events: list = []
+
+
+def push_desktop(kind: str, title: str, body: str = "", link: str = "") -> int:
+    """Record a desktop toast notification event for the Windows tray launcher."""
+    global _desktop_seq
+    with _desktop_lock:
+        _desktop_seq += 1
+        ev = {
+            "id": _desktop_seq,
+            "kind": str(kind or "info")[:24],
+            "title": str(title or "PULLR")[:120],
+            "body": str(body or "")[:240],
+            "link": str(link or "")[:200],
+            "ts": round(time.time(), 2),
+        }
+        _desktop_events.append(ev)
+        if len(_desktop_events) > 60:
+            del _desktop_events[:-60]
+        return _desktop_seq
+
+
+def poll_desktop(after_id: int = 0) -> tuple[int, list]:
+    with _desktop_lock:
+        items = [e for e in _desktop_events if int(e["id"]) > int(after_id or 0)]
+        return _desktop_seq, items
 
 
 def add(uid, kind: str, title: str, body: str = "", link: str = "", ref: str = None, conn=None):
