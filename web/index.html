@@ -8619,7 +8619,11 @@ function drawClipDlg(full) {
             </div>
             <button type="button" class="btn sm primary" data-act="cdtrimapply">${ic("scissors")}Apply trim</button>
           </div>
-          <div id="clipTranscript" style="max-height:92px;overflow-y:auto;display:flex;flex-wrap:wrap;gap:4px;margin-top:8px"></div>
+          <div class="row" style="justify-content:space-between;align-items:center;margin-top:6px">
+            <small class="sub">Click any word to jump audio</small>
+            <button type="button" class="btn sm ghost" onclick="window.proOpenTranscriptEditor?.()">${ic("pencil")}Edit Words &amp; Timing</button>
+          </div>
+          <div id="clipTranscript" style="max-height:92px;overflow-y:auto;display:flex;flex-wrap:wrap;gap:4px;margin-top:6px"></div>
         </div>
       </div>
       <div class="ce2-r">
@@ -8629,9 +8633,11 @@ function drawClipDlg(full) {
           <button class="btn icon ghost sm" data-act="closedlg" aria-label="Close">${ic("x")}</button></div>
         <div class="ce-tabs-bar" role="tablist">
           ${edTabBtn("studio", "Subtitles & Post")}
+          ${edTabBtn("effects", "Effects & FX")}
+          ${edTabBtn("audio", "Audio Pro")}
+          ${edTabBtn("quality", "Quality & 4K")}
           ${edTabBtn("social", "Social Captions")}
           ${edTabBtn("compliance", "Compliance")}
-          ${edTabBtn("audio", "Audio Mixer")}
         </div>
         <div class="ce-pane" data-edpane="studio" ${D.edTab !== "studio" ? "hidden" : ""}>
           <div class="ce3-f"><label>Title <small id="cdsaved"></small><button type="button" class="btn sm ghost ce3-ai" data-act="writetext">${ic("bolt")}AI Rewrite</button></label><input data-tx="title" maxlength="100" value="${esc(c.title)}" placeholder="What the post is called"></div>
@@ -8696,13 +8702,16 @@ function drawClipDlg(full) {
           <div class="ce3-f"><label>Active Final Social Caption <button type="button" class="btn sm ghost ce3-ai" data-act="igregen">${ic("bolt")}Quick Regen</button></label><textarea data-tx="social_caption" rows="3" maxlength="2500" placeholder="Selected or edited post caption">${esc(clipSocialCaption(j, c))}</textarea></div>
           <div id="socialCaptionsBox">${renderSocialCaptionsList((c.social_captions || {}).captions || [])}</div>
         </div>
+        <div class="ce-pane" data-edpane="effects" ${D.edTab !== "effects" ? "hidden" : ""}><div id="proEffectsPane"><p class="sub">Loading Effects Studio…</p></div></div>
+        <div class="ce-pane" data-edpane="quality" ${D.edTab !== "quality" ? "hidden" : ""}><div id="proQualityPane"><p class="sub">Loading Quality Settings…</p></div></div>
         <div class="ce-pane" data-edpane="compliance" ${D.edTab !== "compliance" ? "hidden" : ""}><div id="cdComplianceBox"><p class="sub">Loading Campaign Requirements & Compliance…</p></div></div>
         <div class="ce-pane" data-edpane="audio" ${D.edTab !== "audio" ? "hidden" : ""}>
-          <p class="sub" style="margin:0 0 8px"><b>Audio Mixer</b> — Speaker speech audio is preserved independently.</p>
+          <p class="sub" style="margin:0 0 8px"><b>Audio Pro &amp; Mixer</b> — Speaker speech audio is preserved independently.</p>
           <div class="card" style="padding:10px 12px;margin-bottom:10px">
             <div class="mix-row"><span>Speaker Voice Audio</span><input type="range" id="aud_orig" min="0" max="200" value="${origVol}"><b>${origVol}%</b></div>
             <div class="mix-row"><span>Background Music</span><input type="range" id="aud_musv" min="0" max="150" value="${musVol}"><b>${musVol}%</b></div>
           </div>
+          <div id="proAudioExtra"></div>
           <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">
             <button type="button" class="btn sm primary" data-act="sfxapply">${ic("check")}Apply Audio Mix</button>
           </div>
@@ -8710,7 +8719,7 @@ function drawClipDlg(full) {
         <div class="ce-foot">${c.status === "done" ? `<a class="btn sm ghost" href="${m}${esc(c.file)}?download=1">${ic("down")}Download</a>` : ""}<span class="grow"></span>
           <button class="btn sm ghost" data-act="delclip" data-j="${j.id}" data-c="${esc(c.id)}">${ic("trash")}Delete</button></div>
       </div></div>`;
-    cdCal(); schTp(); cdLabel(); vpWire(); loadClipTranscript(j.id, c.id); cciInit(j, c);
+    cdCal(); schTp(); cdLabel(); vpWire(); loadClipTranscript(j.id, c.id); cciInit(j, c); window.proStudioMount?.(c);
     if (D.edTab === "compliance") studioLoadCompliance(j.id, c.id);
     const ts = $("#cdtrim_s"), te = $("#cdtrim_e");
     const syncTrim = () => {
@@ -10510,6 +10519,7 @@ $("#main").addEventListener("scroll", () => $(".topbar").classList.toggle("stuck
   setInterval(() => { if (!document.hidden && S.view !== "overview" && S.view !== "discover") Promise.all([loadFamous(), loadLive()]).then(drawShell); }, 180000);
 })();
 </script>
+<script src="/assets/pro-studio.js" defer></script>
 </body>
 </html>
 

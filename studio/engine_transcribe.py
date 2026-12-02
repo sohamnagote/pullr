@@ -558,13 +558,16 @@ def transcribe_whisper(
                 clean_w = w.word.strip()
                 if not clean_w:
                     continue
-                # Reject repetitive hallucinated words
+                # Reject repetitive hallucinated words at identical timestamps
                 if words and words[-1]["w"] == clean_w and abs(words[-1]["s"] - w.start) < 0.05:
                     continue
+                prob = float(getattr(w, "probability", 1.0) or 1.0)
                 words.append({
                     "w": clean_w,
                     "s": round(float(w.start), 2),
-                    "e": round(max(float(w.start) + 0.08, float(w.end)), 2)
+                    "e": round(max(float(w.start) + 0.06, float(w.end)), 2),
+                    "conf": round(prob, 3),
+                    **({"uncertain": True} if prob < 0.55 else {}),
                 })
         else:
             # Fallback segment-level word split
@@ -581,10 +584,10 @@ def transcribe_whisper(
         if on_progress and total_duration > 0:
             on_progress(min(0.99, seg.end / total_duration))
 
-    # Refine end times so words don't awkwardly jump
+    # Preserve true speech end times tightly (never bridge across pauses/silence)
     for i, w in enumerate(words):
-        nxt = words[i + 1]["s"] if i + 1 < len(words) else w["e"] + 0.3
-        w["e"] = round(max(w["s"] + 0.08, min(nxt, max(w["e"], w["s"] + 0.45))), 2)
+        nxt = words[i + 1]["s"] if i + 1 < len(words) else w["e"] + 0.05
+        w["e"] = round(max(w["s"] + 0.06, min(nxt, w["e"] + 0.04)), 2)
 
     # Architectural Language & Script Normalization
     from . import roman

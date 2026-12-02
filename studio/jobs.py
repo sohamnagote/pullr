@@ -660,7 +660,7 @@ def _clip_snapshot_data(clip: dict) -> dict:
     import copy
     keys = ("start", "end", "hook", "title", "description", "hashtags", "social_caption",
             "captions", "custom_words", "orig_vol",
-            "music_vol", "template", "layout", "style", "lang", "script")
+            "music_vol", "template", "layout", "style", "lang", "script", "effects", "export_quality")
     return copy.deepcopy({k: clip[k] for k in keys if k in clip})
 
 
@@ -685,7 +685,7 @@ def undo_clip(jid: str, cid: str) -> dict:
     snap = hist.pop()
     for k in ("start", "end", "hook", "title", "description", "hashtags", "social_caption",
               "captions", "ai_sfx", "sfx_events", "custom_words", "orig_vol", "sfx_vol",
-              "music_vol", "template", "layout", "style", "lang", "script"):
+              "music_vol", "template", "layout", "style", "lang", "script", "effects", "export_quality"):
         if k in snap["state"]:
             clip[k] = snap["state"][k]
         else:
@@ -707,7 +707,7 @@ def redo_clip(jid: str, cid: str) -> dict:
     snap = redo.pop()
     for k in ("start", "end", "hook", "title", "description", "hashtags", "social_caption",
               "captions", "ai_sfx", "sfx_events", "custom_words", "orig_vol", "sfx_vol",
-              "music_vol", "template", "layout", "style", "lang", "script"):
+              "music_vol", "template", "layout", "style", "lang", "script", "effects", "export_quality"):
         if k in snap["state"]:
             clip[k] = snap["state"][k]
         else:
@@ -772,6 +772,24 @@ def regenerate_clip_subtitles(jid: str, cid: str, lang: str = "", script: str = 
     clip.pop("trans_for", None)
     save(job)
     return raw
+
+
+def update_clip_effects(jid: str, cid: str, body: dict, render_now: bool = False) -> dict:
+    """Persist validated video/audio effects and export quality settings for a clip."""
+    from . import effects, export_quality
+    job = _jobs[jid]
+    clip = next(c for c in job["clips"] if c["id"] == cid)
+    snapshot_clip(jid, cid, label="Effects & quality update")
+    if isinstance(body.get("effects"), dict):
+        clip["effects"] = effects.clean_effects(body["effects"])
+    if isinstance(body.get("export_quality"), dict):
+        clip["export_quality"] = export_quality.clean_quality(body["export_quality"])
+    if isinstance(body.get("look"), dict):
+        clip["look"] = templates.clean_look(body["look"])
+    save(job)
+    if render_now:
+        request_render(jid, cid, {})
+    return clip
 
 
 def update_clip_audio(jid: str, cid: str, body: dict, render_now: bool = False) -> dict:

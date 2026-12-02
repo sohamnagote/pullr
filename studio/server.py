@@ -3567,6 +3567,106 @@ def regenerate_subtitles_route(jid: str, cid: str, body: dict = Body(default={})
         raise HTTPException(400, str(e))
 
 
+@app.get("/api/effects/catalog")
+def get_effects_catalog():
+    from . import effects, export_quality
+    return {
+        **effects.catalog(),
+        "quality_tiers": export_quality.QUALITY_TIERS,
+        "resolutions": list(export_quality.RESOLUTIONS),
+        "aspects": list(export_quality.ASPECTS.keys()),
+        "codecs": list(export_quality.CODECS),
+    }
+
+
+@app.get("/api/effects/presets")
+def list_effect_presets():
+    from . import effects
+    return {"presets": effects.list_custom_presets()}
+
+
+@app.post("/api/effects/presets")
+def save_effect_preset(body: dict = Body(...)):
+    from . import effects
+    p = effects.save_custom_preset(
+        name=str((body or {}).get("name") or "My Preset"),
+        effects_cfg=(body or {}).get("effects") or {},
+        category=str((body or {}).get("category") or "Custom"),
+        preset_id=str((body or {}).get("id") or ""),
+    )
+    return {"ok": True, "preset": p}
+
+
+@app.delete("/api/effects/presets/{pid}")
+def delete_effect_preset(pid: str):
+    from . import effects
+    if not effects.delete_custom_preset(pid):
+        raise HTTPException(404, "Preset not found")
+    return {"ok": True}
+
+
+@app.post("/api/effects/lut/upload")
+async def upload_cube_lut(file: UploadFile = File(...)):
+    from . import effects
+    if not file.filename or not file.filename.lower().endswith(".cube"):
+        raise HTTPException(400, "Only .cube 3D LUT files are supported.")
+    lut_dir = config.user_dir(ctx.uid()) / "luts"
+    lut_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(file.filename).name)[:64]
+    dst = lut_dir / safe_name
+    raw = await file.read()
+    if len(raw) > 12 * 1024 * 1024:
+        raise HTTPException(413, "LUT file exceeds 12 MB limit.")
+    dst.write_bytes(raw)
+    try:
+        info = effects.validate_cube_lut(dst)
+    except ValueError as e:
+        dst.unlink(missing_ok=True)
+        raise HTTPException(400, str(e))
+    return {"ok": True, **info}
+
+
+@app.post("/api/jobs/{jid}/clips/{cid}/preview")
+def preview_clip_effects(jid: str, cid: str, body: dict = Body(default={})):
+    from . import effects
+    job, clip = _clip_or_404(jid, cid)
+    src = clip.get("src") or job.get("source_path") or ""
+    if not src or not Path(src).is_file():
+        raise HTTPException(404, "Source video is not available for preview.")
+    at = float((body or {}).get("at") if (body or {}).get("at") is not None else ((clip["start"] + clip["end"]) / 2.0))
+    if clip.get("src") and clip.get("src_offset") is not None:
+        at = max(0.0, at - float(clip["src_offset"]))
+    try:
+        jpg = effects.render_preview_frame(
+            src, at, (body or {}).get("effects") or clip.get("effects") or {},
+            out_w=int((body or {}).get("w") or 540),
+            out_h=int((body or {}).get("h") or 960),
+            before=bool((body or {}).get("before")),
+        )
+        return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.put("/api/jobs/{jid}/clips/{cid}/effects")
+def update_clip_effects_route(jid: str, cid: str, body: dict = Body(...)):
+    job, _ = _clip_or_404(jid, cid)
+    try:
+        updated = jobs.update_clip_effects(jid, cid, body or {}, render_now=bool((body or {}).get("apply")))
+        return {"ok": True, "clip": updated, "job": jobs.public(job)}
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/jobs/{jid}/clips/{cid}/quality-estimate")
+def clip_quality_estimate(jid: str, cid: str, tier: str = "high", resolution: str = "1080p", aspect: str = "9:16", codec: str = "auto", fps: str = "original"):
+    from . import export_quality
+    job, clip = _clip_or_404(jid, cid)
+    src = clip.get("src") or job.get("source_path") or ""
+    dur = max(1.0, float(clip["end"]) - float(clip["start"]))
+    return export_quality.estimate_export(src, {"tier": tier, "resolution": resolution, "aspect": aspect, "codec": codec, "fps": fps}, dur)
+
+
 @app.put("/api/jobs/{jid}/clips/{cid}/audio")
 def update_clip_audio_route(jid: str, cid: str, body: dict = Body(...)):
     job, clip = _clip_or_404(jid, cid)

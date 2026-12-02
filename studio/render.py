@@ -415,14 +415,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     inside = sorted((w for w in inside if w["w"]), key=lambda w: w["s"])
     for i, w in enumerate(inside[:-1]):
         w["e"] = max(w["s"], min(w["e"], inside[i + 1]["s"]))
-    groups = _groups(inside, st["per"])
+    cap_mode = style_name.get("cap_mode", "phrase") if isinstance(style_name, dict) else "phrase"
+    keep_punct = bool(style_name.get("punct", True)) if isinstance(style_name, dict) else True
+    groups = _groups(inside, 1 if cap_mode == "word" else st["per"])
     if script in SCRIPT_FONTS:                           # a whole line at a time: the word being said in its colour
         for gi, g in enumerate(groups):
             g_start = max(0.0, g[0]["s"] - start)
-            g_end = min(g[-1]["e"] + 0.25, groups[gi + 1][0]["s"] if gi + 1 < len(groups) else end) - start
+            g_end = min(g[-1]["e"] + 0.04, groups[gi + 1][0]["s"] if gi + 1 < len(groups) else end) - start
             if g_end - g_start < 0.02:
                 continue
-            texts = [re.sub(r"[.,;:]+$", "", x["w"]) for x in g]
+            texts = [x["w"] if keep_punct else re.sub(r"[.,;:!?]+$", "", x["w"]) for x in g]
             size = st["size"]
             wide = f.width(" ".join(texts), size)
             if wide > CAP_MAX_W:
@@ -449,12 +451,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     else:
         for gi, g in enumerate(groups):
             g_start = max(0.0, g[0]["s"] - start)
-            g_end = min(g[-1]["e"] + 0.25, groups[gi + 1][0]["s"] if gi + 1 < len(groups) else end) - start
+            g_end = min(g[-1]["e"] + 0.04, groups[gi + 1][0]["s"] if gi + 1 < len(groups) else end) - start
             if g_end - g_start < 0.02:
                 continue
             texts = []
             for x in g:
-                t = re.sub(r"[.,;:]+$", "", x["w"])
+                t = x["w"] if keep_punct else re.sub(r"[.,;:!?]+$", "", x["w"])
                 texts.append(t.upper() if st["upper"] else t)
             if not all(roman.drawable(t) for t in texts):
                 # A script the caption font cannot draw (Japanese, Thai, Chinese...): its words cannot be measured, so
@@ -833,6 +835,13 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
     try:
         # The title and description are also written into the file itself, for any place that reads them from it.
         meta = {"title": clip.get("title") or "", "description": clip.get("description") or "", "comment": clip.get("description") or ""}
+        extras = {
+            **extras,
+            "effects": clip.get("effects") or extras.get("effects"),
+            "export_quality": clip.get("export_quality") or extras.get("export_quality"),
+            "src_w": src_w,
+            "src_h": src_h,
+        }
         got = _render_in(work, src, out_dir, name, start, end, layout, fg_h, ass, look, cam, crop, face, info, extras, meta)
         return dict(got, layout=layout)
     finally:
@@ -866,9 +875,15 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
     global _nvenc_ok, _qsv_ok
     import os
     import time
-    from . import performance
+    from . import effects, export_quality, performance
 
     t_render0 = time.perf_counter()
+    q_cfg = export_quality.clean_quality(extras.get("export_quality"))
+    color_meta = export_quality.probe_color_meta(src)
+    src_w = int(extras.get("src_w") or color_meta.get("width") or 1920)
+    src_h = int(extras.get("src_h") or color_meta.get("height") or 1080)
+    out_w, out_h, is_upscaled = export_quality.resolve_dimensions(q_cfg, src_w, src_h)
+
     (work / f"{name}.ass").write_text(ass, encoding="utf-8")
     (work / "f").mkdir()
     for f in config.FONTS_DIR.glob("*.ttf"):
@@ -886,13 +901,31 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
     dur_clip = max(1.0, float(end) - float(start))
     if cam:
         fc = cam_filter(cam, layout, fg_h, crop, frame)
+    elif q_cfg["aspect"] not in ("9:16",):
+        # Non-9:16 custom aspect ratios (16:9, 1:1, 4:5, 4:3, original) preserve natural proportions cleanly
+        if layout == "fit":
+            fc = f"[0:v]scale={out_w}:{out_h}:force_original_aspect_ratio=decrease:flags=lanczos,pad={out_w}:{out_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[v0];"
+        else:
+            fc = f"[0:v]scale={out_w}:{out_h}:force_original_aspect_ratio=increase:flags=lanczos,crop={out_w}:{out_h},setsar=1[v0];"
+        if crop:
+            fc = fc.replace("[0:v]", "[0:v]" + crop, 1)
     else:
         bg_fx = look.get("bg_fx")
         fc = _filter(layout, fg_h, face, speaker_x=extras.get("speaker_x"), speaker_track=extras.get("speaker_track"), bg_fx=bg_fx, dur_clip=dur_clip)
         if "[0:v]" in fc:
             fc = fc.replace("[0:v]", "[0:v]" + crop, 1)
 
-    fc += f"[v0]ass={name}.ass:fontsdir=f[v1]"
+    # Apply real Video Effects (color/lighting/sharpen/grain/vignette/motion before ASS; fades after ASS)
+    fx_cfg = extras.get("effects")
+    vf_list, fx_meta = effects.build_video_fx_filters(fx_cfg, dur_clip, W if q_cfg["aspect"] == "9:16" else out_w, H if q_cfg["aspect"] == "9:16" else out_h) if fx_cfg else ([], {})
+    pre_fx = [s for s in vf_list if not s.startswith("fade=")]
+    post_fx = [s for s in vf_list if s.startswith("fade=")]
+
+    if pre_fx:
+        pre_chain = ",".join(pre_fx)
+        fc += f"[v0]{pre_chain}[vfx];[vfx]ass={name}.ass:fontsdir=f[v1]"
+    else:
+        fc += f"[v0]ass={name}.ass:fontsdir=f[v1]"
     logo = extras.get("logo")
     if logo and Path(logo.get("path", "")).is_file():
         args, scale, at = _logo(logo, n)
@@ -916,8 +949,21 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
         ot_txt = outro.replace(":", r"\:").replace("'", "")
         fc += f";[{last}]drawbox=x=0:y=0:w=iw:h=ih:color=black@0.72:t=fill:enable='gte(t,{max(0.5, dur_clip - 1.4):.2f})',drawtext=fontfile=f/Poppins-ExtraBold.ttf:text='{ot_txt}':fontsize=52:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2:enable='gte(t,{max(0.5, dur_clip - 1.4):.2f})'[vout]"
         last = "vout"
-    # Independent Audio Mixer: original speech + optional background music
-    af_chain = "dynaudnorm=f=150:g=15:p=0.95"
+    if post_fx:
+        fc += f";[{last}]{','.join(post_fx)}[vfade]"
+        last = "vfade"
+    # High-quality Lanczos scaling to final target resolution (e.g. 1440p, 4K UHD 2160x3840 / 3840x2160)
+    if (q_cfg["aspect"] == "9:16" and (out_w, out_h) != (W, H)):
+        fc += f";[{last}]scale={out_w}:{out_h}:flags=lanczos[vscaled]"
+        last = "vscaled"
+    # Respect user FPS override (never drop/duplicate source fps unless explicitly requested)
+    if q_cfg["fps"] != "original":
+        fc += f";[{last}]fps={q_cfg['fps']}[vfps]"
+        last = "vfps"
+
+    # Independent Audio Mixer + Podcast Audio FX Chain
+    af_list = effects.build_audio_fx_filters(fx_cfg, dur_clip) if fx_cfg else ["dynaudnorm=f=150:g=15:p=0.95"]
+    af_chain = ",".join(af_list) if af_list else "dynaudnorm=f=150:g=15:p=0.95"
     orig_vol = max(0.0, min(2.0, float(extras.get("orig_vol") if extras.get("orig_vol") is not None else 1.0)))
     music_vol = max(0.0, min(1.5, float(extras.get("music_vol") if extras.get("music_vol") is not None else 0.18)))
     music_path = Path(str(extras.get("music_path") or "")) if extras.get("music_path") else None
@@ -947,53 +993,63 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
             "-filter_complex", fc, "-map", f"[{last}]", "-map", a_map]
     if a_map == "0:a:0":
         base += ["-af", af_chain]
-    base += ["-c:a", "aac", "-b:a", "160k", "-ar", "48000"]
+
+    tier_info = export_quality.QUALITY_TIERS[q_cfg["tier"]]
+    if tier_info["audio_codec"] == "flac":
+        base += ["-c:a", "flac"]
+    else:
+        base += ["-c:a", "aac", "-b:a", tier_info["audio_bitrate"], "-ar", "48000"]
+
+    if q_cfg["preserve_color"]:
+        for ck, flag in (("color_primaries", "-color_primaries"), ("color_transfer", "-color_trc"),
+                         ("color_space", "-colorspace"), ("color_range", "-color_range")):
+            cv = color_meta.get(ck) or ""
+            if cv and cv not in ("unknown", "unspecified"):
+                base += [flag, cv]
+
     for k, v in (meta or {}).items():
         if v:
             base += ["-metadata", f"{k}={v}"]
-    base += ["-movflags", "+faststart", "-pix_fmt"]
 
-    prof = performance.export_profile()
+    ext_out = q_cfg["container"]
+    if ext_out == "mp4":
+        base += ["-movflags", "+faststart"]
+    base += ["-pix_fmt"]
+
     caps = performance.probe_capabilities()
     if _nvenc_ok is None:
         _nvenc_ok = bool(caps.get("nvenc_ok"))
     if _qsv_ok is None:
         _qsv_ok = bool(caps.get("qsv_ok"))
 
-    nvenc_cfg = {
-        "fast": ["-preset", "p2", "-cq", "23"],
-        "balanced": ["-preset", "p4", "-cq", "21"],
-        "quality": ["-preset", "p6", "-cq", "18"],
-    }[prof]
-    x264_cfg = {
-        "fast": ["-crf", "22", "-preset", "ultrafast"],
-        "balanced": ["-crf", "21", "-preset", "superfast"],
-        "quality": ["-crf", "19", "-preset", "superfast"],
-    }[prof]
-    m_mode = performance.mode()
-    if m_mode in ("max_throughput", "high_performance"):
-        x264_threads = "0"
-    else:
-        w_cnt = max(1, int(performance.concurrency_limits().get("render_workers", 6)))
-        x264_threads = str(max(4, min(8, (os.cpu_count() or 16) // max(1, min(4, w_cnt)) + 2)))
-    qsv_cfg = {
-        "fast": ["-global_quality", "24", "-preset", "veryfast"],
-        "balanced": ["-global_quality", "22", "-preset", "veryfast"],
-        "quality": ["-global_quality", "19", "-preset", "faster"],
-    }[prof]
+    want_pix = q_cfg["pix_fmt"] if q_cfg["pix_fmt"] != "auto" else ("yuv420p10le" if color_meta.get("is_hdr") else "yuv420p")
+    crf_val = q_cfg["crf_override"] if q_cfg["crf_override"] is not None else tier_info["crf"]
+    cq_val = q_cfg["crf_override"] if q_cfg["crf_override"] is not None else tier_info["cq"]
+    codec_pref = q_cfg["codec"]
 
-    # Measured on 1080p->1080x1920 with ASS + filter_complex: hardware NVENC/QSV offload video encode
-    # so 8 parallel workers complete 2.1x faster than CPU libx264 (19.45s vs 42.21s on 5 parallel clips).
     encoders = []
-    if _nvenc_ok:
-        encoders.append(("nvenc", ["yuv420p", "-c:v", "h264_nvenc", *nvenc_cfg, "-rc", "vbr", "-b:v", "0"]))
-    if _qsv_ok:
-        encoders.append(("qsv", ["nv12", "-c:v", "h264_qsv", *qsv_cfg]))
-    encoders.append(("x264", ["yuv420p", "-c:v", "libx264", *x264_cfg, "-threads", x264_threads]))
+    if q_cfg["tier"] == "lossless" and ext_out == "mkv":
+        encoders.append(("ffv1", [want_pix, "-c:v", "ffv1", "-level", "3", "-g", "1"]))
+    elif q_cfg["tier"] == "lossless":
+        encoders.append(("x264_lossless", [want_pix, "-c:v", "libx264", "-crf", "0", "-preset", "veryslow"]))
+    else:
+        nv_pre = "p7" if q_cfg["tier"] == "visually_lossless" else "p6" if q_cfg["tier"] == "high" else "p4"
+        x_pre = "slow" if q_cfg["tier"] == "visually_lossless" else "medium" if q_cfg["tier"] == "high" else "superfast"
+        if codec_pref == "h265":
+            if _nvenc_ok:
+                encoders.append(("hevc_nvenc", [want_pix, "-c:v", "hevc_nvenc", "-preset", nv_pre, "-cq", str(cq_val), "-rc", "vbr", "-b:v", "0"]))
+            encoders.append(("libx265", [want_pix, "-c:v", "libx265", "-crf", str(crf_val), "-preset", x_pre]))
+        else:
+            if _nvenc_ok:
+                encoders.append(("nvenc", [want_pix, "-c:v", "h264_nvenc", "-preset", nv_pre, "-cq", str(cq_val), "-rc", "vbr", "-b:v", "0"]))
+            if _qsv_ok and want_pix == "yuv420p":
+                encoders.append(("qsv", ["nv12", "-c:v", "h264_qsv", "-global_quality", str(cq_val), "-preset", "faster"]))
+            encoders.append(("x264", [want_pix, "-c:v", "libx264", "-crf", str(crf_val), "-preset", x_pre]))
 
     err, ok = None, False
+    out_filename = f"{name}.{ext_out}"
     for label, enc in encoders:
-        p = subprocess.run(base + enc + [f"{name}.mp4"], cwd=work, capture_output=True, text=True,
+        p = subprocess.run(base + enc + [out_filename], cwd=work, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", creationflags=NO_WINDOW, timeout=RENDER_SECONDS)
         if p.returncode == 0:
             if label == "nvenc":
@@ -1009,12 +1065,20 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
             _qsv_ok = False
     if not ok:
         raise RuntimeError(f"Render failed: {err}")
-    mp4_out = work / f"{name}.mp4"
-    verify_export(mp4_out, expected_w=config.OUT_W, expected_h=config.OUT_H, expect_audio=True)
+    out_path = work / out_filename
+    verify_export(out_path, expected_w=out_w, expected_h=out_h, expect_audio=True)
     cover_t = min(1.2, (end - start) / 2)
-    run(["ffmpeg", "-y", "-v", "error", "-ss", f"{cover_t:.2f}", "-i", f"{name}.mp4", "-frames:v", "1",
+    run(["ffmpeg", "-y", "-v", "error", "-ss", f"{cover_t:.2f}", "-i", out_filename, "-frames:v", "1",
          "-q:v", "3", f"{name}.jpg"], cwd=work)
-    for ext in ("mp4", "jpg", "ass"):
+    for ext in (ext_out, "jpg", "ass"):
         shutil.move(str(work / f"{name}.{ext}"), str(out_dir / f"{name}.{ext}"))
     performance.record_render(max(0.1, float(end) - float(start)), time.perf_counter() - t_render0)
-    return {"file": f"{name}.mp4", "cover": f"{name}.jpg"}
+    return {
+        "file": out_filename,
+        "cover": f"{name}.jpg",
+        "width": out_w,
+        "height": out_h,
+        "tier": q_cfg["tier"],
+        "is_lossless": tier_info["lossless"],
+        "upscaled_from_lower_res": is_upscaled,
+    }

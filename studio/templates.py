@@ -1067,7 +1067,8 @@ BG_FX_STYLES = ("blur", "gradient", "aura", "dark")
 MAX_OWN = 30
 
 _CAP = {"show": True, "anim": "pop", "font": "Poppins ExtraBold", "color": "FFFFFF", "hi": "FFF000", "key": "FFFFFF", "outline": 7,
-        "shadow": False, "size": 132, "per": 3, "upper": True, "pop": 112, "y": None, "bg": False, "bgc": "000000"}
+        "shadow": False, "size": 132, "per": 3, "upper": True, "pop": 112, "y": None, "bg": False, "bgc": "000000",
+        "cap_mode": "phrase", "punct": True}
 # the heading: its font, text colour, banner shape, and the rounded box behind it (on or off, and its colour)
 _HOOK = {"show": True, "y": None, "font": "Poppins ExtraBold", "color": "0E1014", "bg": True, "bgc": "FFFFFF", "banner": "box"}
 _PROGRESS = {"show": False, "pos": "bottom", "height": 8, "color": "FF8B33", "bg": "1C1E26", "glow": True, "style": "gradient"}
@@ -1179,7 +1180,9 @@ def clean_look(raw) -> dict:
            "size": _num(c.get("size"), 60, 200, _CAP["size"]), "per": _num(c.get("per"), 1, 5, _CAP["per"]),
            "upper": bool(c.get("upper", _CAP["upper"])),
            "pop": _num(c.get("pop"), 100, 120, _CAP["pop"]), "y": _pct(c.get("y")),
-           "bg": bool(c.get("bg")), "bgc": _hex(c.get("bgc"), _CAP["bgc"])}
+           "bg": bool(c.get("bg")), "bgc": _hex(c.get("bgc"), _CAP["bgc"]),
+           "cap_mode": "word" if c.get("cap_mode") == "word" else "phrase",
+           "punct": bool(c.get("punct", True))}
     hook = {"show": bool(h.get("show", True)), "y": _pct(h.get("y")),
             "font": h.get("font") if h.get("font") in FONTS else _HOOK["font"], "color": _hex(h.get("color"), _HOOK["color"]),
             "bg": bool(h.get("bg", True)), "bgc": _hex(h.get("bgc"), _HOOK["bgc"]),
