@@ -1,14 +1,14 @@
 ﻿<#
 .SYNOPSIS
-    PULLR Windows Desktop Application Installer
+    KLYP STUDIO Windows Desktop Application Installer
 .DESCRIPTION
-    Installs PULLR into %LOCALAPPDATA%\Programs\PULLR, preserves or safely migrates
-    existing user data into %LOCALAPPDATA%\PULLR, creates Desktop and Start Menu
+    Installs KLYP STUDIO into %LOCALAPPDATA%\Programs\KLYP STUDIO, preserves or safely migrates
+    existing user data into %LOCALAPPDATA%\KLYP STUDIO, creates Desktop and Start Menu
     shortcuts, and registers the uninstaller.
 #>
 param(
-    [string]$InstallDir = "$env:LOCALAPPDATA\Programs\PULLR",
-    [string]$DataRoot = "$env:LOCALAPPDATA\PULLR",
+    [string]$InstallDir = "$env:LOCALAPPDATA\Programs\KLYP STUDIO",
+    [string]$DataRoot = "$env:LOCALAPPDATA\KLYP STUDIO",
     [string]$LegacyDataDir = "",
     [switch]$Silent
 )
@@ -17,7 +17,7 @@ $ErrorActionPreference = "Stop"
 $SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 function Write-Info([string]$msg) {
-    if (-not $Silent) { Write-Host "[PULLR Setup] $msg" -ForegroundColor Cyan }
+    if (-not $Silent) { Write-Host "[KLYP STUDIO Setup] $msg" -ForegroundColor Cyan }
 }
 function Write-Ok([string]$msg) {
     if (-not $Silent) { Write-Host "[OK] $msg" -ForegroundColor Green }
@@ -29,17 +29,17 @@ function Write-Warn([string]$msg) {
 # 1. Windows compatibility check
 $osVer = [System.Environment]::OSVersion.Version
 if ($osVer.Major -lt 10) {
-    throw "PULLR requires Windows 10 or Windows 11 (detected OS $($osVer.ToString()))."
+    throw "KLYP STUDIO requires Windows 10 or Windows 11 (detected OS $($osVer.ToString()))."
 }
 if (-not [Environment]::Is64BitOperatingSystem) {
-    throw "PULLR requires 64-bit Windows."
+    throw "KLYP STUDIO requires 64-bit Windows."
 }
 Write-Ok "Windows $($osVer.Major).$($osVer.Minor) x64 verified."
 
 # 2. Verify required distribution files
 $required = @(
-    (Join-Path $SourceDir "PULLR.exe"),
-    (Join-Path $SourceDir "PULLR.ico"),
+    (Join-Path $SourceDir "KLYP-STUDIO.exe"),
+    (Join-Path $SourceDir "klyp-studio.ico"),
     (Join-Path $SourceDir "application\studio\server.py"),
     (Join-Path $SourceDir "application\web\index.html"),
     (Join-Path $SourceDir "runtime\python\python.exe"),
@@ -54,17 +54,17 @@ foreach ($req in $required) {
 }
 Write-Ok "Production application files and bundled runtimes verified."
 
-# 3. Gracefully stop any running PULLR instance before updating binaries
-$stopScript = Join-Path $SourceDir "Stop-PULLR.ps1"
+# 3. Gracefully stop any running KLYP STUDIO / legacy PULLR instance before updating binaries
+$stopScript = Join-Path $SourceDir "Stop-KLYP-STUDIO.ps1"
 if (Test-Path $stopScript) {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $stopScript -Silent -Force | Out-Null
 }
 
-# 4. Install application files into %LOCALAPPDATA%\Programs\PULLR
+# 4. Install application files into %LOCALAPPDATA%\Programs\KLYP STUDIO
 Write-Info "Installing application files to $InstallDir ..."
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 
-$copyFiles = @("PULLR.exe", "PULLR.ico", "PULLR-Setup.exe", "Install-PULLR.ps1", "Uninstall-PULLR.ps1", "Stop-PULLR.ps1", "README.txt")
+$copyFiles = @("KLYP-STUDIO.exe", "klyp-studio.ico", "KLYP-STUDIO-Setup.exe", "Install-KLYP-STUDIO.ps1", "Uninstall-KLYP-STUDIO.ps1", "Stop-KLYP-STUDIO.ps1", "README.txt")
 foreach ($f in $copyFiles) {
     $src = Join-Path $SourceDir $f
     if (Test-Path $src) {
@@ -84,7 +84,7 @@ foreach ($dirName in @("application", "runtime", "assets")) {
 }
 Write-Ok "Application binaries and runtime installed."
 
-# 5. Prepare %LOCALAPPDATA%\PULLR and preserve/migrate existing data
+# 5. Prepare %LOCALAPPDATA%\KLYP STUDIO and preserve/migrate existing data
 $DataDir = Join-Path $DataRoot "data"
 $LogDir = Join-Path $DataRoot "logs"
 $BackupDir = Join-Path $DataRoot "backups"
@@ -93,18 +93,19 @@ New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
 New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
 
 $targetDb = Join-Path $DataDir "peakcut.db"
-$targetVault = Join-Path $DataDir "gemini_vault.bin"
 
 if ([string]::IsNullOrWhiteSpace($LegacyDataDir)) {
-    # Check if running inside or alongside source repo (e.g., dist\PULLR -> ..\..\data)
+    $legacyPullrData = Join-Path "$env:LOCALAPPDATA\PULLR" "data"
     $repoDataCandidate = Join-Path (Split-Path -Parent (Split-Path -Parent $SourceDir)) "data"
-    if (Test-Path (Join-Path $repoDataCandidate "peakcut.db")) {
+    if (Test-Path (Join-Path $legacyPullrData "peakcut.db")) {
+        $LegacyDataDir = $legacyPullrData
+    } elseif (Test-Path (Join-Path $repoDataCandidate "peakcut.db")) {
         $LegacyDataDir = $repoDataCandidate
     }
 }
 
 if (Test-Path $targetDb) {
-    Write-Ok "Existing PULLR database detected at $targetDb — preserved untouched."
+    Write-Ok "Existing KLYP STUDIO database detected at $targetDb — preserved untouched."
 } elseif ($LegacyDataDir -and (Test-Path $LegacyDataDir)) {
     Write-Info "Migrating existing data from $LegacyDataDir to $DataDir (preserving original)..."
     $stamp = (Get-Date).ToString("yyyyMMdd_HHmmss")
@@ -121,7 +122,6 @@ if (Test-Path $targetDb) {
         throw "Data migration failed (robocopy exit code $LASTEXITCODE)."
     }
 
-    # Copy legacy .env / storage.json if present and not already set in DataRoot
     $legacyParent = Split-Path -Parent $LegacyDataDir
     $legacyEnv = Join-Path $legacyParent ".env"
     $targetEnv = Join-Path $DataRoot ".env"
@@ -133,46 +133,61 @@ if (Test-Path $targetDb) {
     Write-Info "Fresh data directory ready at $DataDir"
 }
 
-# 6. Create Desktop and Start Menu shortcuts
-$WshShell = New-Object -ComObject WScript.Shell
-$ExePath = Join-Path $InstallDir "PULLR.exe"
-$IcoPath = Join-Path $InstallDir "PULLR.ico"
+# 6. Create Desktop and Start Menu shortcuts (and remove any legacy PULLR shortcuts)
+foreach ($oldLnk in @(
+    (Join-Path ([Environment]::GetFolderPath("Desktop")) "PULLR.lnk"),
+    (Join-Path ([Environment]::GetFolderPath("Programs")) "PULLR.lnk"),
+    (Join-Path ([Environment]::GetFolderPath("Desktop")) "PeakCut.lnk"),
+    (Join-Path ([Environment]::GetFolderPath("Programs")) "PeakCut.lnk")
+)) {
+    if (Test-Path $oldLnk) { Remove-Item $oldLnk -Force -ErrorAction SilentlyContinue }
+}
 
-$DesktopLnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "PULLR.lnk"
+$WshShell = New-Object -ComObject WScript.Shell
+$ExePath = Join-Path $InstallDir "KLYP-STUDIO.exe"
+$IcoPath = Join-Path $InstallDir "klyp-studio.ico"
+
+$DesktopLnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "KLYP STUDIO.lnk"
 $sc = $WshShell.CreateShortcut($DesktopLnk)
 $sc.TargetPath = $ExePath
 $sc.WorkingDirectory = $InstallDir
-$sc.Description = "PULLR AI Video Clipping Studio"
+$sc.Description = "KLYP STUDIO - AI Video Clipping Studio"
 $sc.IconLocation = "$IcoPath,0"
 $sc.Save()
 Write-Ok "Desktop shortcut created: $DesktopLnk"
 
-$StartMenuLnk = Join-Path ([Environment]::GetFolderPath("Programs")) "PULLR.lnk"
+$StartMenuLnk = Join-Path ([Environment]::GetFolderPath("Programs")) "KLYP STUDIO.lnk"
 $sm = $WshShell.CreateShortcut($StartMenuLnk)
 $sm.TargetPath = $ExePath
 $sm.WorkingDirectory = $InstallDir
-$sm.Description = "PULLR AI Video Clipping Studio"
+$sm.Description = "KLYP STUDIO - AI Video Clipping Studio"
 $sm.IconLocation = "$IcoPath,0"
 $sm.Save()
 Write-Ok "Start Menu shortcut created: $StartMenuLnk"
 
-# 7. Register application in Windows Uninstall registry (HKCU)
-$RegPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PULLR"
+# 7. Register application in Windows Uninstall registry (HKCU) and remove legacy PULLR program registration/binaries
+Remove-Item -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PULLR" -Recurse -Force -ErrorAction SilentlyContinue
+$oldProgramsDir = "$env:LOCALAPPDATA\Programs\PULLR"
+if (Test-Path $oldProgramsDir) {
+    Remove-Item -Path $oldProgramsDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+$RegPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KLYP STUDIO"
 New-Item -Path $RegPath -Force | Out-Null
-Set-ItemProperty -Path $RegPath -Name "DisplayName" -Value "PULLR"
-Set-ItemProperty -Path $RegPath -Name "DisplayVersion" -Value "2026.11.30"
-Set-ItemProperty -Path $RegPath -Name "Publisher" -Value "PULLR Studio"
+Set-ItemProperty -Path $RegPath -Name "DisplayName" -Value "KLYP STUDIO"
+Set-ItemProperty -Path $RegPath -Name "DisplayVersion" -Value "1.1.0"
+Set-ItemProperty -Path $RegPath -Name "Publisher" -Value "KLYP STUDIO"
 Set-ItemProperty -Path $RegPath -Name "InstallLocation" -Value $InstallDir
 Set-ItemProperty -Path $RegPath -Name "DisplayIcon" -Value "$IcoPath,0"
-$UninstallCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$InstallDir\Uninstall-PULLR.ps1`""
+$UninstallCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$InstallDir\Uninstall-KLYP-STUDIO.ps1`""
 Set-ItemProperty -Path $RegPath -Name "UninstallString" -Value $UninstallCmd
 Set-ItemProperty -Path $RegPath -Name "NoModify" -Value 1 -Type DWord
 Set-ItemProperty -Path $RegPath -Name "NoRepair" -Value 1 -Type DWord
-Write-Ok "Registered PULLR in Windows Apps & Features."
+Write-Ok "Registered KLYP STUDIO in Windows Apps & Features."
 
 # 8. Verify installed launcher
 if (-not (Test-Path $ExePath) -or -not (Test-Path $DesktopLnk)) {
     throw "Installation verification failed."
 }
-Write-Ok "PULLR installation verified at $InstallDir"
+Write-Ok "KLYP STUDIO installation verified at $InstallDir"
 exit 0

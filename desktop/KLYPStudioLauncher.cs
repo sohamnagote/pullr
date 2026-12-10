@@ -12,7 +12,7 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace PullrDesktop
+namespace KlypStudioDesktop
 {
     static class Program
     {
@@ -87,13 +87,13 @@ namespace PullrDesktop
             }
             _headless = headless;
 
-            string envPort = Environment.GetEnvironmentVariable("PULLR_PORT") ?? Environment.GetEnvironmentVariable("PEAKCUT_PORT");
+            string envPort = Environment.GetEnvironmentVariable("KLYP_PORT") ?? Environment.GetEnvironmentVariable("PULLR_PORT") ?? Environment.GetEnvironmentVariable("PEAKCUT_PORT");
             if (!string.IsNullOrEmpty(envPort))
             {
                 int ep;
                 if (int.TryParse(envPort.Trim(), out ep) && ep > 1024 && ep < 65535) requestedPort = ep;
             }
-            if (Environment.GetEnvironmentVariable("PULLR_STRICT_PORT") == "1") strictPort = true;
+            if ((Environment.GetEnvironmentVariable("KLYP_STRICT_PORT") ?? Environment.GetEnvironmentVariable("PULLR_STRICT_PORT")) == "1") strictPort = true;
 
             ResolvePaths();
             Directory.CreateDirectory(_dataDir);
@@ -106,15 +106,15 @@ namespace PullrDesktop
 
             SetState("Starting", 0);
             Log("INFO", "==================================================");
-            Log("INFO", "PULLR Desktop Launcher starting (InstallDir=" + _installDir + ")");
+            Log("INFO", "KLYP STUDIO Desktop Launcher starting (InstallDir=" + _installDir + ")");
 
-            // Check if PULLR is already running and healthy
+            // Check if KLYP STUDIO is already running and healthy
             int existingPort;
             int existingPid;
             string existingToken;
-            if (TryGetRunningPullr(out existingPort, out existingPid, out existingToken))
+            if (TryGetRunningKlyp(out existingPort, out existingPid, out existingToken))
             {
-                Log("INFO", "Existing PULLR backend detected on 127.0.0.1:" + existingPort + " (PID=" + existingPid + "). Reusing instance.");
+                Log("INFO", "Existing KLYP STUDIO backend detected on 127.0.0.1:" + existingPort + " (PID=" + existingPid + "). Reusing instance.");
                 if (!headless)
                 {
                     if (!FocusExistingWindow())
@@ -136,9 +136,9 @@ namespace PullrDesktop
                 string braveCheck = FindBraveExecutable();
                 if (string.IsNullOrEmpty(braveCheck))
                 {
-                    string msg = "Brave Browser is required to open PULLR.\n\n" +
+                    string msg = "Brave Browser is required to open KLYP STUDIO.\n\n" +
                                  "Brave was not found in standard Windows locations or Windows Registry.\n" +
-                                 "Install Brave from https://brave.com or set the PULLR_BRAVE_PATH environment variable to brave.exe.\n\n" +
+                                 "Install Brave from https://brave.com or set the KLYP_BRAVE_PATH environment variable to brave.exe.\n\n" +
                                  "Microsoft Edge and Internet Explorer are never used as fallbacks.";
                     SetState("Failed", 0);
                     Log("ERROR", msg.Replace("\n", " "));
@@ -151,14 +151,14 @@ namespace PullrDesktop
             CleanStaleLockAndPid();
 
             bool createdNew = false;
-            using (var mutex = new Mutex(true, @"Local\PULLR_Desktop_Launcher_Startup", out createdNew))
+            using (var mutex = new Mutex(true, @"Local\KLYP_STUDIO_Desktop_Launcher_Startup", out createdNew))
             {
                 if (!createdNew)
                 {
                     for (int w = 0; w < 25; w++)
                     {
                         Thread.Sleep(400);
-                        if (TryGetRunningPullr(out existingPort, out existingPid, out existingToken))
+                        if (TryGetRunningKlyp(out existingPort, out existingPid, out existingToken))
                         {
                             if (!headless && !FocusExistingWindow())
                             {
@@ -173,9 +173,9 @@ namespace PullrDesktop
                 if (!FindPythonRuntime(headless, out _pythonExe, out _sitePackages))
                 {
                     SetState("Failed", 0);
-                    string msg = "PULLR Python runtime could not be found in:\n" + _installDir + "\n\nPlease reinstall PULLR using Install-PULLR.ps1 or PULLR-Setup.exe.";
+                    string msg = "KLYP STUDIO Python runtime could not be found in:\n" + _installDir + "\n\nPlease reinstall KLYP STUDIO using Install-KLYP-STUDIO.ps1 or KLYP-STUDIO-Setup.exe.";
                     Log("ERROR", msg.Replace("\n", " "));
-                    if (!headless) MessageBox.Show(msg, "PULLR Startup Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    if (!headless) MessageBox.Show(msg, "KLYP STUDIO Startup Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return 1;
                 }
 
@@ -189,9 +189,9 @@ namespace PullrDesktop
                 if (!SelectAvailablePort(requestedPort, strictPort, out port))
                 {
                     SetState("Failed", 0);
-                    string msg = "Port " + requestedPort + " is already in use by another application, and no free local port was available.\n\nClose the conflicting program or set PULLR_PORT to a free port.";
+                    string msg = "Port " + requestedPort + " is already in use by another application, and no free local port was available.\n\nClose the conflicting program or set KLYP_PORT to a free port.";
                     Log("ERROR", msg.Replace("\n", " "));
-                    if (!headless) MessageBox.Show(msg, "PULLR Port Conflict", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    if (!headless) MessageBox.Show(msg, "KLYP STUDIO Port Conflict", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return 1;
                 }
                 _activePort = port;
@@ -202,10 +202,10 @@ namespace PullrDesktop
                 {
                     SetState("Failed", port);
                     string errTail = ReadLogTail(_backendErrLog, 18);
-                    string msg = "PULLR backend failed to start on 127.0.0.1:" + port + ".\n\nCheck logs at:\n" + _backendErrLog +
+                    string msg = "KLYP STUDIO backend failed to start on 127.0.0.1:" + port + ".\n\nCheck logs at:\n" + _backendErrLog +
                                  (string.IsNullOrEmpty(errTail) ? "" : "\n\nDetails:\n" + errTail);
                     Log("ERROR", "Backend startup failed on port " + port);
-                    if (!headless) MessageBox.Show(msg, "PULLR Startup Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    if (!headless) MessageBox.Show(msg, "KLYP STUDIO Startup Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     ShutdownGracefully();
                     return 1;
                 }
@@ -258,7 +258,7 @@ namespace PullrDesktop
                         return;
                     }
                     int code = wrapDead ? _backendProc.ExitCode : -1;
-                    Log("ERROR", "PULLR backend exited unexpectedly (code=" + code + ").");
+                    Log("ERROR", "KLYP STUDIO backend exited unexpectedly (code=" + code + ").");
                     if (TryRecoverBackend()) return;
 
                     _shuttingDown = true;
@@ -268,8 +268,8 @@ namespace PullrDesktop
                     if (_trayIcon != null) _trayIcon.Visible = false;
                     if (!_headless && code != 0 && code != 15 && code != -1073741510)
                     {
-                        MessageBox.Show("PULLR backend stopped unexpectedly (exit code " + code + "). Check logs at:\n" + _backendErrLog,
-                            "PULLR Stopped", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        MessageBox.Show("KLYP STUDIO backend stopped unexpectedly (exit code " + code + "). Check logs at:\n" + _backendErrLog,
+                            "KLYP STUDIO Stopped", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     }
                     Application.Exit();
                     return;
@@ -313,7 +313,7 @@ namespace PullrDesktop
                 if (!_headless && _browserProc != null && _browserProc.HasExited)
                 {
                     // Brave app process exited: keep running in tray if background tray mode or active jobs exist
-                    if (!IsPullrBraveWindowOpen())
+                    if (!IsKlypBraveWindowOpen())
                     {
                         if (_minimizeToTrayOnClose || _activeVideos > 0 || _activeClips > 0)
                         {
@@ -323,13 +323,13 @@ namespace PullrDesktop
                                 _trayHintShown = true;
                                 string msg = (_activeVideos > 0 || _activeClips > 0)
                                     ? "Processing continues in the background (" + _activeVideos + " video, " + _activeClips + " clips). Double-click tray icon to reopen."
-                                    : "PULLR minimized to Windows system tray. Double-click tray icon to reopen.";
-                                ShowNotification("PULLR Running in Tray", msg);
+                                    : "KLYP STUDIO minimized to Windows system tray. Double-click tray icon to reopen.";
+                                ShowNotification("KLYP STUDIO Running in Tray", msg);
                             }
                         }
                         else
                         {
-                            Log("INFO", "PULLR Brave window closed by user.");
+                            Log("INFO", "KLYP STUDIO Brave window closed by user.");
                             timer.Stop();
                             ShutdownAndExit();
                         }
@@ -385,7 +385,7 @@ namespace PullrDesktop
             string jobTxt = (_activeVideos > 0 || _activeClips > 0)
                 ? (" · " + _activeVideos + " vid / " + _activeClips + " clips")
                 : "";
-            string tip = "PULLR Studio (" + _backendState + (_activePort > 0 ? " :" + _activePort : "") + jobTxt + ")";
+            string tip = "KLYP STUDIO (" + _backendState + (_activePort > 0 ? " :" + _activePort : "") + jobTxt + ")";
             if (tip.Length > 63) tip = tip.Substring(0, 63);
             if (_trayIcon != null)
             {
@@ -410,12 +410,12 @@ namespace PullrDesktop
             _appRoot = Directory.Exists(Path.Combine(appCandidate, "studio")) ? appCandidate : _installDir;
 
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            _dataRoot = Path.Combine(localAppData, "PULLR");
+            _dataRoot = Path.Combine(localAppData, "KLYP STUDIO");
             _dataDir = Path.Combine(_dataRoot, "data");
             _logDir = Path.Combine(_dataRoot, "logs");
-            _pidFile = Path.Combine(_dataRoot, "pullr.pid");
-            _lockFile = Path.Combine(_dataRoot, "pullr.lock.json");
-            _stopFlagFile = Path.Combine(_dataRoot, "pullr.stopping");
+            _pidFile = Path.Combine(_dataRoot, "klyp-studio.pid");
+            _lockFile = Path.Combine(_dataRoot, "klyp-studio.lock.json");
+            _stopFlagFile = Path.Combine(_dataRoot, "klyp-studio.stopping");
             _envFile = Path.Combine(_dataRoot, ".env");
             _storageFile = Path.Combine(_dataRoot, "storage.json");
             _browserProfileDir = Path.Combine(_dataRoot, "browser-profile");
@@ -520,7 +520,7 @@ namespace PullrDesktop
 
         private static string FindBraveExecutable()
         {
-            string envBrave = Environment.GetEnvironmentVariable("PULLR_BRAVE_PATH");
+            string envBrave = Environment.GetEnvironmentVariable("KLYP_BRAVE_PATH") ?? Environment.GetEnvironmentVariable("PULLR_BRAVE_PATH");
             if (!string.IsNullOrWhiteSpace(envBrave) && File.Exists(envBrave.Trim().Trim('"')))
                 return envBrave.Trim().Trim('"');
 
@@ -651,7 +651,7 @@ namespace PullrDesktop
             }
         }
 
-        private static bool TryGetRunningPullr(out int port, out int pid, out string token)
+        private static bool TryGetRunningKlyp(out int port, out int pid, out string token)
         {
             port = 8765;
             pid = 0;
@@ -714,7 +714,7 @@ namespace PullrDesktop
                         }
                     }
                     UpdateTrayStatus();
-                    return resp.StatusCode == HttpStatusCode.OK && body.Contains("\"ok\"") && body.Contains("pullr");
+                    return resp.StatusCode == HttpStatusCode.OK && body.Contains("\"ok\"") && (body.Contains("klyp-studio") || body.Contains("pullr"));
                 }
             }
             catch
@@ -739,7 +739,9 @@ namespace PullrDesktop
 
         private static void ShowNotification(string title, string body)
         {
-            string t = string.IsNullOrEmpty(title) ? "PULLR Studio" : title;
+            if (Environment.GetEnvironmentVariable("KLYP_NOTIFICATIONS") != "1")
+                return;
+            string t = string.IsNullOrEmpty(title) ? "KLYP STUDIO" : title;
             string b = string.IsNullOrEmpty(body) ? "Task update" : body;
             try
             {
@@ -805,8 +807,8 @@ namespace PullrDesktop
             }
             else
             {
-                // Original PeakCut-style independent Windows CMD process displaying live backend startup and runtime logs
-                string cmdArgs = "/d /c \"title PULLR Backend Console (127.0.0.1:" + port + ") && \"" + pythonExe + "\" -m studio.server\"";
+                // Independent independent Windows CMD process displaying live backend startup and runtime logs
+                string cmdArgs = "/d /c \"title KLYP STUDIO Backend Console (127.0.0.1:" + port + ") && \"" + pythonExe + "\" -m studio.server\"";
                 psi = new ProcessStartInfo
                 {
                     FileName = Environment.GetEnvironmentVariable("COMSPEC") ?? "cmd.exe",
@@ -908,14 +910,14 @@ namespace PullrDesktop
             string brave = FindBraveExecutable();
             if (string.IsNullOrEmpty(brave))
             {
-                err = "Brave Browser is required to open PULLR.\n\n" +
-                      "Install Brave from https://brave.com or set PULLR_BRAVE_PATH to brave.exe.\n" +
+                err = "Brave Browser is required to open KLYP STUDIO.\n\n" +
+                      "Install Brave from https://brave.com or set KLYP_BRAVE_PATH to brave.exe.\n" +
                       "Microsoft Edge and Internet Explorer fallbacks are disabled.";
                 return false;
             }
 
             Directory.CreateDirectory(_browserProfileDir);
-            string args = "--app=\"" + url + "\" --user-data-dir=\"" + _browserProfileDir + "\" --window-size=1440,920 --no-first-run --no-default-browser-check --class=PULLR";
+            string args = "--app=\"" + url + "\" --user-data-dir=\"" + _browserProfileDir + "\" --window-size=1440,920 --no-first-run --no-default-browser-check --class=KLYPSTUDIO";
 
             var psi = new ProcessStartInfo
             {
@@ -934,7 +936,7 @@ namespace PullrDesktop
             return true;
         }
 
-        private static bool IsPullrBraveWindowOpen()
+        private static bool IsKlypBraveWindowOpen()
         {
             try
             {
@@ -942,7 +944,7 @@ namespace PullrDesktop
                 {
                     if (p.MainWindowHandle != IntPtr.Zero && !string.IsNullOrEmpty(p.MainWindowTitle))
                     {
-                        if (p.MainWindowTitle.IndexOf("PULLR", StringComparison.OrdinalIgnoreCase) >= 0)
+                        if (p.MainWindowTitle.IndexOf("KLYP", StringComparison.OrdinalIgnoreCase) >= 0 || p.MainWindowTitle.IndexOf("PULLR", StringComparison.OrdinalIgnoreCase) >= 0)
                             return true;
                     }
                 }
@@ -959,7 +961,7 @@ namespace PullrDesktop
                 {
                     if (p.MainWindowHandle != IntPtr.Zero && !string.IsNullOrEmpty(p.MainWindowTitle))
                     {
-                        if (p.MainWindowTitle.IndexOf("PULLR", StringComparison.OrdinalIgnoreCase) >= 0)
+                        if (p.MainWindowTitle.IndexOf("KLYP", StringComparison.OrdinalIgnoreCase) >= 0 || p.MainWindowTitle.IndexOf("PULLR", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
                             ShowWindow(p.MainWindowHandle, 9);
                             SetForegroundWindow(p.MainWindowHandle);
@@ -976,14 +978,14 @@ namespace PullrDesktop
         {
             try
             {
-                string icoPath = Path.Combine(_installDir, "PULLR.ico");
+                string icoPath = Path.Combine(_installDir, "klyp-studio.ico");
                 Icon icon = File.Exists(icoPath) ? new Icon(icoPath) : SystemIcons.Application;
 
                 var menu = new ContextMenuStrip();
                 _statusTrayItem = new ToolStripMenuItem("Backend Running (Idle)") { Enabled = false };
                 menu.Items.Add(_statusTrayItem);
                 menu.Items.Add(new ToolStripSeparator());
-                menu.Items.Add("Open PULLR (Brave)", null, (s, e) =>
+                menu.Items.Add("Open KLYP STUDIO (Brave)", null, (s, e) =>
                 {
                     if (!FocusExistingWindow())
                     {
@@ -999,7 +1001,7 @@ namespace PullrDesktop
                         if (_browserProc != null && !_browserProc.HasExited) _browserProc.CloseMainWindow();
                     }
                     catch { }
-                    ShowNotification("PULLR Running in Tray", "Jobs keep rendering cleanly in the background. Double-click tray icon to reopen.");
+                    ShowNotification("KLYP STUDIO Running in Tray", "Jobs keep rendering cleanly in the background. Double-click tray icon to reopen.");
                 });
                 _keepTrayItem = new ToolStripMenuItem("Keep Running in Tray on Window Close") { Checked = _minimizeToTrayOnClose, CheckOnClick = true };
                 _keepTrayItem.CheckedChanged += (s, e) => { _minimizeToTrayOnClose = _keepTrayItem.Checked; };
@@ -1014,12 +1016,12 @@ namespace PullrDesktop
                     Process.Start(new ProcessStartInfo("explorer.exe", _logDir) { UseShellExecute = true });
                 });
                 menu.Items.Add(new ToolStripSeparator());
-                menu.Items.Add("Quit PULLR (Stop Backend)", null, (s, e) => ShutdownAndExit());
+                menu.Items.Add("Quit KLYP STUDIO (Stop Backend)", null, (s, e) => ShutdownAndExit());
 
                 _trayIcon = new NotifyIcon
                 {
                     Icon = icon,
-                    Text = "PULLR Studio (" + _backendState + " :" + _activePort + ")",
+                    Text = "KLYP STUDIO (" + _backendState + " :" + _activePort + ")",
                     ContextMenuStrip = menu,
                     Visible = true,
                 };
@@ -1162,7 +1164,7 @@ namespace PullrDesktop
                 catch { }
             }
 
-            if (!TryGetRunningPullr(out port, out pid, out token))
+            if (!TryGetRunningKlyp(out port, out pid, out token))
             {
                 CleanStaleLockAndPid();
                 return 0;
@@ -1227,7 +1229,7 @@ namespace PullrDesktop
                 {
                     int p, id;
                     string tok;
-                    if (!TryGetRunningPullr(out p, out id, out tok))
+                    if (!TryGetRunningKlyp(out p, out id, out tok))
                         File.Delete(_lockFile);
                 }
             }

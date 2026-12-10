@@ -1,4 +1,4 @@
-"""PULLR Export Quality, True Lossless, Native 4K, Aspect Ratio & Color Preservation System."""
+"""KLYP STUDIO Export Quality, True Lossless, Native 4K, Aspect Ratio & Color Preservation System."""
 from __future__ import annotations
 
 import json

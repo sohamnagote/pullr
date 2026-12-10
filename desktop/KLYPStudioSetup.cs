@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
 
-namespace PullrSetup
+namespace KlypStudioSetup
 {
     static class Program
     {
@@ -14,19 +14,19 @@ namespace PullrSetup
             Application.SetCompatibleTextRenderingDefault(false);
 
             string baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
-            string installScript = Path.Combine(baseDir, "Install-PULLR.ps1");
+            string installScript = Path.Combine(baseDir, "Install-KLYP-STUDIO.ps1");
             if (!File.Exists(installScript))
             {
-                MessageBox.Show("Install-PULLR.ps1 was not found next to PULLR-Setup.exe.\n\nExpected: " + installScript,
-                    "PULLR Setup Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("Install-KLYP-STUDIO.ps1 was not found next to KLYP-STUDIO-Setup.exe.\n\nExpected: " + installScript,
+                    "KLYP STUDIO Setup Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
 
             var confirm = MessageBox.Show(
-                "Install PULLR AI Video Clipping Studio to:\n%LOCALAPPDATA%\\Programs\\PULLR\n\n" +
+                "Install KLYP STUDIO — AI Video Clipping Studio to:\n%LOCALAPPDATA%\\Programs\\KLYP STUDIO\n\n" +
                 "Existing databases, API keys, projects, clips, and settings will be preserved.\n" +
                 "Desktop and Start Menu shortcuts will be created.",
-                "PULLR Setup",
+                "KLYP STUDIO Setup",
                 MessageBoxButtons.OKCancel,
                 MessageBoxIcon.Information);
 
@@ -45,13 +45,13 @@ namespace PullrSetup
             p.WaitForExit();
             if (p.ExitCode == 0)
             {
-                MessageBox.Show("PULLR has been installed successfully!\n\nYou can now launch PULLR from your Desktop icon.",
-                    "PULLR Setup Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("KLYP STUDIO has been installed successfully!\n\nYou can now launch KLYP STUDIO from your Desktop icon.",
+                    "KLYP STUDIO Setup Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             else
             {
-                MessageBox.Show("PULLR Setup exited with code " + p.ExitCode + ". Check the installer output for details.",
-                    "PULLR Setup Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("KLYP STUDIO Setup exited with code " + p.ExitCode + ". Check the installer output for details.",
+                    "KLYP STUDIO Setup Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             return p.ExitCode;
         }

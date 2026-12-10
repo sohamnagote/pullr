@@ -24,7 +24,7 @@ def push_desktop(kind: str, title: str, body: str = "", link: str = "") -> int:
         ev = {
             "id": _desktop_seq,
             "kind": str(kind or "info")[:24],
-            "title": str(title or "PULLR")[:120],
+            "title": str(title or "KLYP STUDIO")[:120],
             "body": str(body or "")[:240],
             "link": str(link or "")[:200],
             "ts": round(time.time(), 2),

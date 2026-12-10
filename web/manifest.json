@@ -1,13 +1,13 @@
 {
-  "name": "PULLR - AI Video Clipping Studio",
-  "short_name": "PULLR",
-  "description": "Precision AI video clipping, captioning, and live recording studio.",
+  "name": "KLYP STUDIO - AI Video Clipping Studio",
+  "short_name": "KLYP STUDIO",
+  "description": "Apple-inspired Liquid Glass AI video clipping, word-perfect captioning, Google Drive batch import, and live recording studio.",
   "start_url": "/app/videos",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#000000",
-  "theme_color": "#0066cc",
+  "background_color": "#090B10",
+  "theme_color": "#A3E635",
   "icons": [
     {
       "src": "/brand/favicon.svg",

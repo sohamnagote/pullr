@@ -1,4 +1,4 @@
-"""Extended Professional Caption Templates & Subtitle Formats for PeakCut Studio.
+"""Extended Professional Caption Templates & Subtitle Formats for KLYP STUDIO.
 
 Contains 30 genuinely unique caption templates across 10 categories:
 - VIRAL: Viral Impact, Kinetic Pop, Punchline, Impact Stack, Word Explosion
@@ -1041,7 +1041,7 @@ def export_vtt(words: List[Dict[str, Any]], words_per_line: int = 5) -> str:
 
 
 # ============================================================
-# PeakCut Studio Built-in & Account Look Templates
+# KLYP STUDIO Built-in & Account Look Templates
 # ============================================================
 import copy
 import json

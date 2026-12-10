@@ -1,7 +1,7 @@
-"""Is there a newer PeakCut? Compares the version running here with the latest on GitHub, once a minute.
+"""Is there a newer KLYP STUDIO? Compares the version running here with the latest on GitHub, once a minute.
 
-The version here is the git commit this folder was on when PeakCut started (read straight from .git, no git
-program needed). Each minute, in the background, PeakCut asks GitHub which commit the project is on now: one small
+The version here is the git commit this folder was on when KLYP STUDIO started (read straight from .git, no git
+program needed). Each minute, in the background, KLYP STUDIO asks GitHub which commit the project is on now: one small
 request to the same address `git` itself uses, which has no hourly allowance to run out of. Only when that commit
 changes does it ask GitHub's API what was added, to show the list. Nothing about this computer or its users is
 sent. The owner sees a notice in the dashboard within a minute or two, with no restart.
@@ -11,7 +11,7 @@ sent. The owner sees a notice in the dashboard within a minute or two, with no r
     PEAKCUT_UPDATE_CHECK=0  never look
 
 The owner can also update from the dashboard (**Update now**), or switch on **Update automatically** (off by default).
-Updating is `git pull`, then the requirements if they changed, then PeakCut starts itself again. It only happens while
+Updating is `git pull`, then the requirements if they changed, then KLYP STUDIO starts itself again. It only happens while
 nothing is recording or making clips, and if the new version can't start, the old one is put back."""
 import json
 import os
@@ -28,12 +28,12 @@ import httpx
 
 from . import config
 
-REPO = (config.env("PEAKCUT_UPDATE_REPO") or "sohamnagote/pullr").strip().strip("/")
+REPO = (config.env("PEAKCUT_UPDATE_REPO") or "sohamnagote/klyp-studio").strip().strip("/")
 BRANCH = (config.env("PEAKCUT_UPDATE_BRANCH") or "main").strip()
 # Disabled by default to ensure complete independence from upstream repositories and telemetry.
 ON = config.env("PEAKCUT_UPDATE_CHECK", "0") == "1" and bool(re.fullmatch(r"[\w.\-]+/[\w.\-]+", REPO)) and "haziqahmedqasmi" not in REPO.lower()
 EVERY = 60
-UA = {"User-Agent": "PULLR-update-check"}
+UA = {"User-Agent": "KLYP-STUDIO-update-check"}
 _state = {"checked": 0.0, "result": None, "seen": "", "notes": None}
 _lock = threading.Lock()
 _started = False
@@ -67,7 +67,7 @@ def current() -> str:
     return ""
 
 
-RUNNING = current()       # the code in memory: what PeakCut is actually running until it is restarted
+RUNNING = current()       # the code in memory: what KLYP STUDIO is actually running until it is restarted
 
 
 def newest() -> str:
@@ -174,9 +174,9 @@ def can_install():
         if _git("rev-parse", "--abbrev-ref", "HEAD", timeout=30) != BRANCH:
             return False, f"This folder is on another branch than {BRANCH}, so it is left alone."
         if _git("status", "--porcelain", "--untracked-files=no", timeout=60):
-            return False, "Files in the PeakCut folder were changed by hand, so updating by itself could lose them."
+            return False, "Files in the KLYP STUDIO folder were changed by hand, so updating by itself could lose them."
     except (RuntimeError, OSError, subprocess.SubprocessError):
-        return False, "git didn't answer in the PeakCut folder."
+        return False, "git didn't answer in the KLYP STUDIO folder."
     return True, ""
 
 
@@ -219,7 +219,7 @@ def _download():
 
 
 def _restart():
-    """Start PeakCut again, with the same Python, and end this one."""
+    """Start KLYP STUDIO again, with the same Python, and end this one."""
     if config.env("PEAKCUT_AUTO_RELOAD") == "1":
         return                                      # it restarts itself when the files change
     args = [sys.executable, "-m", "studio.server"]
@@ -248,7 +248,7 @@ def install():
             _inst["doing"] = "Waiting for recordings and videos to finish"
             time.sleep(15)
         if _download():
-            _inst["doing"] = "Restarting PeakCut"
+            _inst["doing"] = "Restarting KLYP STUDIO"
             while not _idle():
                 time.sleep(10)
             time.sleep(2)
@@ -266,7 +266,7 @@ def install_soon():
 
 
 def start(idle=None):
-    """Look every minute, in the background, for as long as PeakCut runs; update by itself if the owner asked for that."""
+    """Look every minute, in the background, for as long as KLYP STUDIO runs; update by itself if the owner asked for that."""
     global _started, _idle
     if idle:
         _idle = idle

@@ -1,9 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
-  <rect x="1" y="1" width="38" height="38" rx="10" fill="#1d1d1f" stroke="rgba(255,255,255,0.16)" stroke-width="1.25"/>
-  <!-- Left timeline extraction rail -->
-  <path d="M12.5 9.5C12.5 8.67 13.17 8 14 8H16.5V32H14C13.17 32 12.5 31.33 12.5 30.5V9.5Z" fill="#ffffff"/>
-  <!-- Precision Action Blue PULLR aperture bracket -->
-  <path d="M18.5 8H24.5C28.09 8 31 10.91 31 14.5V16.8C31 20.39 28.09 23.3 24.5 23.3H18.5V19.1H24.2C25.75 19.1 26.8 18.05 26.8 16.5V14.8C26.8 13.25 25.75 12.2 24.2 12.2H18.5V8Z" fill="#2997ff"/>
-  <!-- Bottom kinetic pull notch -->
-  <path d="M21 25.5H25.2L30.5 32H25.5L21 25.5Z" fill="#ffffff" opacity="0.92"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="klyp_bg" x1="10" y1="6" x2="118" y2="122" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#181C24"/>
+      <stop offset="100%" stop-color="#090B10"/>
+    </linearGradient>
+    <linearGradient id="klyp_accent" x1="30" y1="24" x2="102" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A3E635"/>
+      <stop offset="55%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="klyp_sheen" x1="0" y1="0" x2="128" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.0"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#klyp_bg)" stroke="rgba(255,255,255,0.22)" stroke-width="3"/>
+  <path d="M34 10h60c14 0 24 10 24 24v18C88 64 40 64 10 52V34c0-14 10-24 24-24z" fill="url(#klyp_sheen)"/>
+  <rect x="32" y="28" width="16" height="72" rx="8" fill="#F8FAFC"/>
+  <path d="M56 64 L88 30 C92 26 98 28 98 34 L98 44 L72 64 L98 84 L98 94 C98 100 92 102 88 98 Z" fill="url(#klyp_accent)"/>
+  <circle cx="98" cy="30" r="5" fill="#A3E635"/>
 </svg>

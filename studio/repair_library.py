@@ -1,5 +1,5 @@
 """
-PeakCut Library Repair & Data Reconciliation Utility
+KLYP STUDIO Library Repair & Data Reconciliation Utility
 Safely inspects existing jobs on disk, reconciles rendered clips, recovers missing thumbnails,
 and fixes stale running jobs.
 """
@@ -86,7 +86,7 @@ def repair_all_jobs():
                 elif c.get("status") == "rendering":
                     # Rendering was interrupted
                     c["status"] = "error"
-                    c["error"] = "Rendering was interrupted when PeakCut restarted. Click Retry to re-make."
+                    c["error"] = "Rendering was interrupted when KLYP STUDIO restarted. Click Retry to re-make."
                     dirty = True
 
             # If all clips are done, finalize job
@@ -102,7 +102,7 @@ def repair_all_jobs():
                 print("  [FIX STALE] Marking interrupted running job as error with retry.")
                 job["status"] = "error"
                 job["stage"] = "Interrupted by restart"
-                job["error"] = "Processing was interrupted when PeakCut restarted. Click 'Retry' to finish processing."
+                job["error"] = "Processing was interrupted when KLYP STUDIO restarted. Click 'Retry' to finish processing."
                 dirty = True
 
             if dirty:

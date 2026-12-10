@@ -768,7 +768,10 @@ class Session:
         recent = [c for c in self.job["clips"] if c.get("score", 0) > 0 and c.get("status") not in ("dropped", "error", "cancelled")
                   and time.time() - c.get("made_at", 0) < 3600]
         last_clip = max((c.get("made_at", 0) for c in self.job["clips"]), default=self.started_at)
-        must = st["must_clip_min"] > 0 and time.time() - last_clip >= st["must_clip_min"] * 60
+        must = (st["must_clip_min"] > 0 and time.time() - last_clip >= st["must_clip_min"] * 60) or (
+            not self.job["clips"] and self.t_done >= 360 and len(win) >= 20
+        )
+        eff_min = 72 if int(st.get("min_score", 70)) == 80 else int(st.get("min_score", 70))
         verdict = {"t": round(now), "transcript": None, "reaction": None, "trigger": why}
         if len(win) < 8:
             self.skipped += 1
@@ -789,7 +792,7 @@ class Session:
         self.tokens += tok
         # a forced pick (no clip for a while) still has to be a real moment: decent, and with people talking in it
         talk = lambda c: sum(1 for w in win if c["start"] <= w["s"] <= c["end"])          # noqa: E731
-        keep = [c for c in cands if c["score"] >= st["min_score"] or (must and c["score"] >= self.FORCED_MIN and talk(c) >= 20)]
+        keep = [c for c in cands if c["score"] >= eff_min or (must and c["score"] >= min(self.FORCED_MIN, 68) and talk(c) >= 15)]
         verdict["transcript"] = max((c["score"] for c in cands), default=0)
         if not keep:
             return self._verdict(verdict, "Words judge: nothing clip-worthy")
@@ -815,7 +818,12 @@ class Session:
             rs = max((m["score"] for m in match), default=0)
             verdict["reaction"] = rs
             both = bool(match)
-            ok = both or (st["decide_mode"] == "either" and c["score"] >= 90) or (must and added == 0)
+            ok = (
+                both
+                or st["decide_mode"] == "either"
+                or (chat is None and c["score"] >= 75)
+                or (must and added == 0)
+            )
             if not ok:
                 self.rejected += 1
                 self._verdict(verdict, "Reaction judge said no, not clipped")
@@ -823,8 +831,11 @@ class Session:
             if any(abs(c["start"] - k["start"]) < st["min_gap_min"] * 60 for k in self.job["clips"]):
                 self._verdict(verdict, "Too close to the last clip")
                 continue
-            why = "Both judges agreed" if both else ("Words judge was very sure" if c["score"] >= 90 and
-                                                     st["decide_mode"] == "either" else "Forced: no clip for a while")
+            why = (
+                "Both judges agreed" if both else
+                ("Words judge picked it (no live chat feed)" if (chat is None and st["decide_mode"] == "both") else
+                 ("Words judge picked it" if st["decide_mode"] == "either" else "Forced: no clip for a while"))
+            )
             c["judges"] = {"words": c["score"], "reaction": rs or None, "why": why}
             c["reason"] = f"{c['reason']} ({why.lower()}.)"
             self._add_clip(c)
@@ -1155,7 +1166,7 @@ def _clip_span(clip, src_offset, src_end):
 
 def _pieces_on_disk(s):
     """Every piece still on disk, put back on the recording's clock from ffmpeg's own lists. Used after a restart,
-    when the running clock is gone (see Session._place). A recording saved by an older PeakCut has no saved state:
+    when the running clock is gone (see Session._place). A recording saved by an older KLYP STUDIO has no saved state:
     its parts are then simply counted on disk."""
     st = s.job.get("live_state") or {}
     s.fixed = {str(k): float(v) for k, v in (st.get("fixed") or {}).items()}
@@ -1243,7 +1254,7 @@ def resume(job) -> bool:
 def _rebuild(job, cap):
     """The session of an interrupted recording, rebuilt from what is on disk; with where its audio should be taken
     in from (part, file, byte). None if there is not enough on disk to do it (a recording saved by an older
-    PeakCut, which kept no position: it is then recorded again as a new recording, and its waiting clips are
+    KLYP STUDIO, which kept no position: it is then recorded again as a new recording, and its waiting clips are
     finished from its buffer)."""
     st = job.get("live_state") or {}
     base = int(st.get("pending_base") or 0)                 # the first sample not transcribed yet
@@ -1313,7 +1324,7 @@ def start_session(creator: dict, url=None) -> dict:
     lang = creator.get("lang") if fetch_model.known(creator.get("lang")) else fetch_model.DEFAULT
     if lang == fetch_model.DEFAULT and not transcribe.model_ready() and not transcribe.REMOTE:
         raise ValueError("Recording isn't possible on this server yet: its speech model is missing.")
-    if not media.site_allowed(url):
+    if not media.site_allowed(url, allow_gdrive=False):
         raise ValueError("Channel links must be from YouTube, Twitch or Kick.")
     if media.is_youtube(url) and media.youtube_paused():
         raise ValueError(media.YT_BLOCKED.replace("download videos", "record YouTube streams")
@@ -1322,7 +1333,7 @@ def start_session(creator: dict, url=None) -> dict:
     if len(active_mine()) >= config.MAX_LIVE_PER_USER:
         raise ValueError(f"You're already recording {len(active_mine())} streams, the most this server allows at once. Stop one first.")
     if _full(url):
-        raise ValueError("PeakCut is recording as many streams as it can right now. Try again in a little while.")
+        raise ValueError("KLYP STUDIO is recording as many streams as it can right now. Try again in a little while.")
     if tools.missing():
         raise ValueError(tools.HELP)
     if lang != fetch_model.DEFAULT and not transcribe.REMOTE and not transcribe.model_ready(lang) and not fetch_model.ready(lang):
@@ -1457,7 +1468,7 @@ def _resume_recordings(paused):
                     if job and resume(job):
                         RESUMING.discard(cid)
                         continue
-                    if job:                      # can't be carried on (saved by an older PeakCut): finished as it is,
+                    if job:                      # can't be carried on (saved by an older KLYP STUDIO): finished as it is,
                         _stopped_for_good(job)   # and the stream recorded again as a new recording
                         job = None
                     start_session(c, url)

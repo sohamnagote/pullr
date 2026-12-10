@@ -191,7 +191,7 @@ def caption_quality_info() -> dict:
     cands = caption_models(t)
     sel = cands[0] if cands else (models()[0] if models() else "")
     billing_note = (
-        "Pro models (gemini-2.5-pro) may require a billed Gemini API tier; PeakCut automatically falls back to Flash if unavailable."
+        "Pro models (gemini-2.5-pro) may require a billed Gemini API tier; KLYP STUDIO automatically falls back to Flash if unavailable."
         if t == "maximum" and provider() == "gemini"
         else "Runs on your configured AI provider."
     )
@@ -327,7 +327,7 @@ def _usable(found: list, base: str, k: str) -> list:
     return out
 
 
-# Models a service lists that cannot write the text PeakCut asks for: speech, pictures, video, embeddings, safety
+# Models a service lists that cannot write the text KLYP STUDIO asks for: speech, pictures, video, embeddings, safety
 # checks and the like. They are left out of the list so nobody picks one by mistake.
 _NOT_TEXT = ("whisper", "tts", "transcribe", "speech", "audio", "realtime", "dall-e", "image", "imagen", "veo-", "sora",
              "lyria", "banana", "robotics", "embed", "moderation", "guard", "rerank", "babbage", "davinci", "-search", "computer-use", "aqa")
@@ -340,7 +340,7 @@ def _writes_text(model_id: str) -> bool:
 
 def _rank(model_id: str):
     """The order models are offered in: finished models before previews and experiments, the fast and inexpensive
-    kinds first (what PeakCut needs), and newer versions before older ones."""
+    kinds first (what KLYP STUDIO needs), and newer versions before older ones."""
     low = model_id.lower()
     parts = set(re.split(r"[-_/:.@\s]+", low))             # whole name parts: "gemini" must not count as "mini"
     unfinished = bool(parts & {"preview", "exp", "experimental", "beta", "alpha"})
@@ -424,7 +424,7 @@ def explain(e, about: str = "") -> str:
     if "429" in text or "quota" in low or "rate limit" in low or "exhausted" in low:
         return f"{service} says the key has hit its limit or has no credit left. Check the account with {service}, or try again later."
     if "connect" in low or "timed out" in low or "timeout" in low or "getaddrinfo" in low or "refused" in low or "nodename" in low or "servname" in low or "nameresolutionerror" in low or "name resolution" in low:
-        return f"PeakCut couldn't reach {service}. Check the internet connection" + (" and that Ollama is running." if who == "ollama" else ".")
+        return f"KLYP STUDIO couldn't reach {service}. Check the internet connection" + (" and that Ollama is running." if who == "ollama" else ".")
     return ""
 
 

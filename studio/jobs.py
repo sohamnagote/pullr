@@ -13,7 +13,9 @@ import traceback
 import uuid
 from pathlib import Path
 
-from . import ai, brain, bulk, compliance, config, creators, ctx, db, facecam, fetch_model, games, hashtags, load, media, quality, render, roman, safe, sources, templates, transcribe, usage
+from . import (ai, brain, bulk, compliance, config, creators, ctx, db,
+               facecam, fetch_model, games, gdrive, hashtags, load, media, quality, render, roman, safe, sources,
+               templates, transcribe, usage)
 
 # Resource-aware stage concurrency limits (full-throughput defaults for 16-core / 16GB / RTX 4050)
 _DL_SEM = threading.Semaphore(max(1, int(config.env("PULLR_MAX_DL", "6"))))
@@ -169,7 +171,7 @@ def clean_options(options) -> dict:
         elif k == "output_lang":
             v = str(v).lower() if str(v).lower() in ALLOWED_OUTPUT_LANGS else DEFAULTS["output_lang"]
         elif k == "template":
-            v = str(v)[:12]                      # checked when the video is created (templates.pick)
+            v = str(v)[:64]                      # checked when the video is created (templates.pick)
         elif k == "cap_lang":                    # the captions' language: "" is the language spoken
             v = v if v in brain.CAP_LANGS else ""
         elif k == "dual_lang":                   # secondary bilingual subtitle language
@@ -256,7 +258,7 @@ def _put_in_place(tmp: Path, target: Path):
     """Move the freshly written job.json over the old one.
 
     Windows refuses this ("Access is denied") for a moment whenever anything else has the old file open: a virus
-    scanner, the search indexer, or another part of PeakCut reading it. A download saves many times a second, so it
+    scanner, the search indexer, or another part of KLYP STUDIO reading it. A download saves many times a second, so it
     happens, and it used to stop the whole video. So it is tried again a few times, and if the file is still busy
     it is written in place; as a last resort this save is skipped, because the next one carries the same news."""
     for i in range(8):
@@ -398,7 +400,7 @@ def all_jobs() -> list:
 def list_jobs():
     u = ctx.uid()
     with _lock:
-        return sorted((dict(j) for j in _by_user.get(u, {}).values()), key=lambda j: -j["created"])
+        return sorted((dict(j) for j in _by_user.get(u, {}).values()), key=lambda j: -float(j.get("created") or j.get("created_at") or 0.0))
 
 
 def get(jid):
@@ -412,11 +414,11 @@ def busy_count(user_id: str | None = None) -> int:
         u = user_id or ctx.uid()
     except Exception:
         u = user_id or "u_local"
-    return sum(1 for j in list(_by_user.get(u, {}).values()) if j["kind"] == "video" and j["status"] in ("queued", "running"))
+    return sum(1 for j in list(_by_user.get(u, {}).values()) if j.get("kind", "video") == "video" and j.get("status") in ("queued", "running"))
 
 
 def waiting_total() -> int:
-    return sum(1 for j in list(_jobs.values()) if j["kind"] == "video" and j["status"] == "queued")
+    return sum(1 for j in list(_jobs.values()) if j.get("kind", "video") == "video" and j.get("status") == "queued")
 
 
 def queue_epoch() -> int:
@@ -810,6 +812,7 @@ def request_render(jid, cid, changes: dict):
     job = _jobs[jid]
     clip = next(c for c in job["clips"] if c["id"] == cid)
     snapshot_clip(jid, cid, label="Re-render")
+    old_start, old_end = float(clip.get("start", 0.0)), float(clip.get("end", 0.0))
     new = dict(clip)
     if "captions" in changes:
         new.update(clean_options({"captions": changes["captions"]}))
@@ -830,19 +833,30 @@ def request_render(jid, cid, changes: dict):
         raise ValueError("A clip can be 3 to 180 seconds long.")
     for k in ("hook", "title", "description", "style", "layout", "lang", "script"):
         if k in changes:
-            new[k] = str(changes[k])[:{"hook": 60, "title": 100, "description": 2000}.get(k, 20)]
+            new[k] = str(changes[k])[:{"hook": 60, "title": 100, "description": 2000}.get(k, 40 if k == "style" else 20)]
     if changes.get("template"):                      # made again with another template
-        t = templates.get(str(changes["template"])[:12])
+        tpl_id = str(changes["template"]).strip()
+        t = templates.get(tpl_id)
         if not t:
-            raise ValueError("That style isn't there any more. Pick another one.")
+            raise ValueError(f"Unknown template: {tpl_id}")
+        raw_cap_font = str(((t.get("look") or {}).get("cap") or {}).get("font") or "").strip()
+        if raw_cap_font:
+            render._Font.get(raw_cap_font)
         new.update(template=t["id"], look=templates.clean_look(t["look"]), layout=t["look"]["layout"])
     elif "style" in changes or "layout" in changes:  # the old caption style and layout choices
+        if "style" in changes and new.get("style") not in render.STYLES:
+            raise ValueError(f"Unknown caption style: {new.get('style')!r}")
+        if "layout" in changes and new.get("layout") not in render.LAYOUTS:
+            raise ValueError(f"Unknown layout: {new.get('layout')!r}")
         new.pop("look", None)
         new["template"] = ""
     if "hashtags" in changes:
         new["hashtags"] = _tags(changes["hashtags"])
-    if new.get("style") not in render.STYLES:
-        new["style"] = DEFAULTS["style"]
+    if not new.get("template") and not isinstance(new.get("look"), dict):
+        if not new.get("style"):
+            new["style"] = DEFAULTS["style"]
+        elif new["style"] not in render.STYLES:
+            raise ValueError(f"Unknown caption style: {new.get('style')!r}")
     if new.get("layout") not in render.LAYOUTS:
         new["layout"] = DEFAULTS["layout"]
     new.pop("draft", None)
@@ -1181,44 +1195,38 @@ def render_one(job, clip, words):
         elif isinstance(clip.get("custom_words"), list) and clip["custom_words"]:
             raw = list(clip["custom_words"])   # respect manual subtitle edits or regenerated transcript
         elif heard and heard["a"] - 0.5 <= clip["start"] and clip["end"] <= heard["b"] + 0.5:
-            raw = [w for w in heard["words"] if clip["start"] - 0.3 <= w["s"] < clip["end"]]   # what the AI heard
-            if heard.get("raw") and raw:       # heard while the captions were off: proofread now, once
+            raw = [dict(w) for w in heard["words"] if clip["start"] - 0.3 <= w["s"] < clip["end"]]   # what the AI heard
+            heard.pop("raw", None)
+            local_span = [dict(w) for w in words if float(w.get("e", w["s"] + 0.05)) > clip["start"] - 0.5 and float(w["s"]) <= clip["end"] + 0.5]
+            want_script = (clip.get("script") or (job.get("options") or {}).get("script") or "auto").lower()
+            if want_script != "devanagari":
+                raw = roman.words(raw)
+                local_span = roman.words(local_span)
+            if local_span:
+                if not raw or (len(local_span) >= len(raw) * 1.5 and (raw[-1]["e"] - raw[0]["s"]) < (clip["end"] - clip["start"]) * 0.45):
+                    raw = local_span
+                else:
+                    prefix = [w for w in local_span if w["e"] <= raw[0]["s"] - 0.15] if (raw[0]["s"] - clip["start"] > 1.8) else []
+                    tail = [w for w in local_span if w["s"] >= raw[-1]["e"] + 0.15] if (clip["end"] - raw[-1]["e"] > 1.8) else []
+                    if prefix or tail:
+                        raw = sorted(prefix + raw + tail, key=lambda x: (float(x["s"]), float(x["e"])))
+        else:                                  # preserve exact verbatim local words without LLM rewriting
+            raw = [dict(w) for w in words if float(w.get("e", w["s"] + 0.05)) > clip["start"] - 0.5 and float(w["s"]) <= clip["end"] + 0.5]
+            want_script = (clip.get("script") or (job.get("options") or {}).get("script") or "auto").lower()
+            out_lang = str((job.get("options") or {}).get("output_lang") or "original").lower()
+            spoken_now = str(job.get("lang") or "auto").lower().split("-")[0]
+            if out_lang == "en" and spoken_now and spoken_now not in ("en", "auto"):
                 try:
-                    usage.set_context(job.get("creator"), job.get("title") or "")
-                    talk = " ".join(w["w"] for w in words if clip["start"] - 150 <= w["s"] < clip["start"])
-                    fixed = brain.fix_heard(raw, talk, job.get("title") or "")
-                    keep = [w for w in heard["words"] if not (clip["start"] - 0.3 <= w["s"] < clip["end"])]
-                    heard.update(words=sorted(keep + fixed, key=lambda w: w["s"]))
-                    heard.pop("raw", None)
-                    raw = fixed
-                except Exception:  # noqa: BLE001 - the words as heard
+                    raw = brain.translate_caption_words(raw, spoken_now, job.get("title") or "")
+                except Exception:  # noqa: BLE001
                     pass
-        elif clip.get("fixed_for") == span and clip.get("fixed_words") and not any(
-                roman.needs_roman(w.get("w", "")) for w in clip["fixed_words"]):
-            raw = clip["fixed_words"]          # already tidied for this exact span: no second AI call
-        else:                                  # the AI couldn't listen, or the clip was moved past what it heard
-            raw = [w for w in words if clip["start"] - 1 <= w["s"] <= clip["end"] + 1]
-            try:
-                usage.set_context(job.get("creator"), job.get("title") or "")
-                want_script = (clip.get("script") or (job.get("options") or {}).get("script") or "auto").lower()
-                raw = brain.english_captions(raw, job.get("lang") or "", job.get("title") or "",
-                                             youtube_english=lambda: _english_part(job, clip),
-                                             roman_any=(want_script != "devanagari"))
-                try:                       # then read as one passage and proofread, each word on its own moment
-                    talk = " ".join(w["w"] for w in words if clip["start"] - 150 <= w["s"] < clip["start"])
-                    raw = brain.fix_heard(raw, talk, job.get("title") or "")
-                except Exception:  # noqa: BLE001 - the tidied words
-                    pass
-                clip.update(fixed_words=raw, fixed_for=span)
-            except Exception:  # noqa: BLE001 - captions still render with the words as heard
-                pass
+            elif want_script != "devanagari":
+                raw = roman.words(raw)
         # the language picked for the captions (a recording: the streamer's, as it is now): translated by meaning,
         # each line on the moment its original line is said. Done once per span and language.
         who0 = creators.get(job["creator"]) if job.get("creator") else None
         tl = ((who0 or {}).get("cap_lang") if job.get("kind") == "live" else (job.get("options") or {}).get("cap_lang")) or ""
         spoken = ((heard or {}).get("lang") or job.get("lang") or "").split("-")[0]
-        # Hindi or Urdu speech already comes out in Roman letters (Hinglish): nothing to do for Hinglish, and the
-        # words are written again in their own script for Urdu or Hindi
         if tl and raw and not (tl in ("rom", "hinglish") and spoken in ("hi", "mr", "ur", "hinglish", "rom", "auto")) and (spoken != tl or tl in ("hi", "ur")):
             tkey = span + [tl]
             if clip.get("trans_for") == tkey and clip.get("trans_words"):
@@ -1494,7 +1502,7 @@ def _source_files(job) -> list:
 
 
 def tidies_sources() -> bool:
-    """May PeakCut tidy people's files by itself? Off unless PEAKCUT_TIDY=1: then whole videos are deleted once their
+    """May KLYP STUDIO tidy people's files by itself? Off unless PEAKCUT_TIDY=1: then whole videos are deleted once their
     clips are made (each clip keeps its own stretch), clip stretches sharper than 1080p are made 1080p after a few
     days, and leftover stream pieces of finished recordings are deleted. Off, nothing is ever deleted or re-encoded."""
     return bool(getattr(config, "TIDY", False))
@@ -1646,7 +1654,7 @@ def _housekeeping_loop():
         try:
             got = housekeep()
             if got["bytes"]:
-                print(f"[PeakCut] housekeeping freed {got['bytes'] / 1e9:.1f} GB: {got['videos']} finished videos, "
+                print(f"[KLYP STUDIO] housekeeping freed {got['bytes'] / 1e9:.1f} GB: {got['videos']} finished videos, "
                       f"{got['recordings']} old recordings", flush=True)
         except Exception:  # noqa: BLE001
             traceback.print_exc()
@@ -1665,6 +1673,18 @@ def _piece_again(job, clip):
     if src.get("type") != "url" or not src.get("url"):
         raise RuntimeError("The original video is no longer here, so this clip can't be made again. Add the video again.")
     d = Path(job["dir"])
+    if media.is_gdrive(src["url"]):
+        try:
+            whole = media.download(src["url"], d, int(job["options"]["quality"]))
+            meta = media.probe(whole)
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError(f"Could not fetch this Google Drive video again: {safe.friendly(e, 250)}") from e
+        job["source_path"] = str(whole)
+        job.setdefault("width", meta["width"])
+        job.setdefault("height", meta["height"])
+        clip.update(src=str(whole), src_offset=0.0, src_end=round(meta["duration"], 2))
+        clip["end"] = min(clip["end"], clip["src_end"])
+        return
     want = max(0.0, clip["start"] - PAD)
     until = clip["end"] + PAD if not job.get("duration") else min(job["duration"], clip["end"] + PAD)
     try:
@@ -1825,9 +1845,20 @@ def _run_job(job):
     fetch = ThreadPoolExecutor(1)
     video = None
     reused_words = False
-    existing_src = sources.find_by_url(job["user"], src["url"]) if src["type"] == "url" else None
+    is_gd_url = src["type"] == "url" and media.is_gdrive(src["url"])
+    gd_downloaded_video = None
+    existing_src = (
+        sources.find_by_drive_or_url(job["user"], str(o.get("drive_file_id") or ""), o.get("source_url") or src["url"])
+        if src["type"] == "url" else None
+    )
+    drive_modified = bool(
+        existing_src
+        and o.get("drive_modified_at")
+        and existing_src.get("drive_modified_at")
+        and str(o["drive_modified_at"]) != str(existing_src.get("drive_modified_at"))
+    )
+    reused_file = existing_src.get("local_file_path") if (existing_src and not o.get("force_reimport") and not drive_modified) else ""
     if src["type"] == "url":
-        reused_file = existing_src.get("local_file_path") if existing_src else ""
         if reused_file and Path(reused_file).is_file():
             pieces, audio_file = False, Path(reused_file)
             info = media.probe(audio_file)
@@ -1840,37 +1871,65 @@ def _run_job(job):
             meta = media.info(src["url"])
             if meta["kind"] != "video":
                 raise RuntimeError("That link is a channel or playlist, not a single video. Paste the link of one video.")
-            if ((o["range_end"] or meta["duration"]) - (o["range_start"] or 0)) > config.MAX_VIDEO_HOURS * 3600:
+            if meta.get("duration") and ((o["range_end"] or meta["duration"]) - (o["range_start"] or 0)) > config.MAX_VIDEO_HOURS * 3600:
                 raise RuntimeError(f"That is longer than {config.MAX_VIDEO_HOURS:g} hours. Choose a shorter part of it under Options.")
             if meta["is_live"]:
                 raise RuntimeError("This link is a live stream, so it would never finish downloading. Open the creator, "
                                    "put this link under Setup, and press Start recording instead.")
             _set(job, title=meta["title"], uploader=meta["uploader"], duration=meta["duration"])
-            if not job.get("thumb") and media.save_thumb(d, url=src["url"]):
+            if not is_gd_url and not job.get("thumb") and media.save_thumb(d, url=src["url"]):
                 _set(job, thumb=True)
             usage.set_context(job["creator"], meta["title"])
-            span = (o["range_end"] or meta["duration"]) - (o["range_start"] or 0)
-            # long videos, and styles that zoom in (they need more than 1080p): only each clip's stretch is fetched,
-            # at that quality, never the whole video
-            pieces = span > LONG_VIDEO or meta["duration"] <= 0 or int(o["quality"]) > 1080
-            if not pieces:  # shorter video: fetch all of it in the background while the audio is worked on
-                video = fetch.submit(media.download, src["url"], d, int(o["quality"]))
-            seen = [-1.0]
+            if is_gd_url:
+                seen = [-1.0]
 
-            def got(p, speed_bps=0.0, dl=0, tot=0):
-                if p - seen[0] >= 0.02 or p >= 1:
-                    seen[0] = p
-                    pct = int(round(max(0.0, min(1.0, p)) * 100))
-                    spd = f"{speed_bps / (1024 * 1024):.1f} MB/s" if speed_bps >= 1024 * 1024 else (
-                        f"{speed_bps / 1024:.0f} KB/s" if speed_bps >= 1024 else "")
-                    eta_s = ((tot - dl) / speed_bps) if (tot > dl and speed_bps > 1024) else None
-                    det = f"{dl / 1e6:.1f} / {tot / 1e6:.1f} MB" if tot > 0 else f"{pct}%"
-                    _set(job, stage=f"Getting the audio ({pct}%{' · ' + spd if spd else ''})",
-                         progress=0.03 + 0.1 * p,
-                         metrics=_metrics("download", eta_s, det, spd, dl, tot))
+                def got_gd(p, speed_bps=0.0, dl=0, tot=0):
+                    if p - seen[0] >= 0.02 or p >= 1:
+                        seen[0] = p
+                        pct = int(round(max(0.0, min(1.0, p)) * 100))
+                        spd = f"{speed_bps / (1024 * 1024):.1f} MB/s" if speed_bps >= 1024 * 1024 else (
+                            f"{speed_bps / 1024:.0f} KB/s" if speed_bps >= 1024 else "")
+                        eta_s = ((tot - dl) / speed_bps) if (tot > dl and speed_bps > 1024) else None
+                        det = f"{dl / 1e6:.1f} / {tot / 1e6:.1f} MB" if tot > 0 else f"{pct}%"
+                        _set(job, stage=f"Downloading from Google Drive ({pct}%{' · ' + spd if spd else ''})",
+                             progress=0.03 + 0.1 * p,
+                             metrics=_metrics("download", eta_s, det, spd, dl, tot))
 
-            with _DL_SEM:
-                audio_file = media.download_audio(src["url"], d, on_status=got)
+                with _DL_SEM:
+                    gd_downloaded_video = media.download(src["url"], d, int(o["quality"]), on_status=got_gd, cancel_check=lambda: is_cancelled(job["id"]))
+                _set(job, stage="Validating downloaded video", progress=0.14)
+                info = media.probe(gd_downloaded_video)
+                if ((o["range_end"] or info["duration"]) - (o["range_start"] or 0)) > config.MAX_VIDEO_HOURS * 3600:
+                    raise RuntimeError(f"That video is longer than {config.MAX_VIDEO_HOURS:g} hours, which is the limit.")
+                pieces = False
+                audio_file = gd_downloaded_video
+                _set(job, source_path=str(gd_downloaded_video), width=info["width"], height=info["height"],
+                     duration=info["duration"], title=meta.get("title") or gd_downloaded_video.stem)
+                if not job.get("thumb") and media.save_thumb(d, video=gd_downloaded_video):
+                    _set(job, thumb=True)
+            else:
+                span = (o["range_end"] or meta["duration"]) - (o["range_start"] or 0)
+                # long videos, and styles that zoom in (they need more than 1080p): only each clip's stretch is fetched,
+                # at that quality, never the whole video
+                pieces = span > LONG_VIDEO or meta["duration"] <= 0 or int(o["quality"]) > 1080
+                if not pieces:  # shorter video: fetch all of it in the background while the audio is worked on
+                    video = fetch.submit(media.download, src["url"], d, int(o["quality"]))
+                seen = [-1.0]
+
+                def got(p, speed_bps=0.0, dl=0, tot=0):
+                    if p - seen[0] >= 0.02 or p >= 1:
+                        seen[0] = p
+                        pct = int(round(max(0.0, min(1.0, p)) * 100))
+                        spd = f"{speed_bps / (1024 * 1024):.1f} MB/s" if speed_bps >= 1024 * 1024 else (
+                            f"{speed_bps / 1024:.0f} KB/s" if speed_bps >= 1024 else "")
+                        eta_s = ((tot - dl) / speed_bps) if (tot > dl and speed_bps > 1024) else None
+                        det = f"{dl / 1e6:.1f} / {tot / 1e6:.1f} MB" if tot > 0 else f"{pct}%"
+                        _set(job, stage=f"Getting the audio ({pct}%{' · ' + spd if spd else ''})",
+                             progress=0.03 + 0.1 * p,
+                             metrics=_metrics("download", eta_s, det, spd, dl, tot))
+
+                with _DL_SEM:
+                    audio_file = media.download_audio(src["url"], d, on_status=got)
     else:
         pieces, audio_file = False, Path(src["path"])
         info = media.probe(audio_file)
@@ -1883,7 +1942,8 @@ def _run_job(job):
     media.extract_audio(audio_file, wav)
     audio = media.load_audio(wav)
     wav.unlink(missing_ok=True)
-    if src["type"] == "url" and not (existing_src and existing_src.get("local_file_path") and str(audio_file) == existing_src.get("local_file_path")):
+    kept_source = job.get("source_path") or ""
+    if src["type"] == "url" and str(audio_file) != kept_source and not (existing_src and existing_src.get("local_file_path") and str(audio_file) == existing_src.get("local_file_path")):
         audio_file.unlink(missing_ok=True)
     if not job["duration"]:
         job["duration"] = len(audio) / 16000
@@ -1892,7 +1952,36 @@ def _run_job(job):
     span = (hi - lo) / 16000
     db = media.loudness_per_second(audio[lo:hi])
 
-    vlock, vstate = threading.Lock(), {}
+    vlock, vstate = threading.Lock(), ({"path": gd_downloaded_video} if gd_downloaded_video else {})
+    if o.get("import_only"):
+        try:
+            src_url = (src.get("url") if src.get("type") == "url" else f"file://{src.get('name') or job['id']}")
+            if o.get("source_url"):
+                src_url = o["source_url"]
+            gd_meta = gdrive.parse_gdrive_url(src_url) if media.is_gdrive(src_url) else {}
+            src_disk_sz = 0
+            try:
+                if job.get("source_path") and Path(job["source_path"]).is_file():
+                    src_disk_sz = Path(job["source_path"]).stat().st_size
+            except OSError:
+                src_disk_sz = 0
+            s_rec = sources.upsert_source(
+                uid=job["user"],
+                url=src_url,
+                title=job.get("title") or src.get("name") or "Untitled Video",
+                platform=sources.detect_platform(src_url),
+                local_file_path=job.get("source_path") or "",
+                duration=float(job.get("duration") or 0.0),
+                file_size_bytes=int(o.get("drive_size_bytes") or src_disk_sz or 0),
+                drive_file_id=str(o.get("drive_file_id") or gd_meta.get("file_id") or ""),
+                drive_modified_at=str(o.get("drive_modified_at") or ""),
+            )
+            bulk.update_item_from_job(job["id"], "done", "", source_id=s_rec["id"])
+        except Exception:  # noqa: BLE001
+            pass
+        _set(job, status="done", stage="Downloaded to Video Sources", progress=1.0, took=round(time.time() - t0))
+        del audio
+        return
 
     def whole_video():
         """Wait for the background download once; retry it, or give up and use pieces."""
@@ -1925,14 +2014,16 @@ def _run_job(job):
             clip["stage"] = "Extracting"
             save(job)
             _fetch_piece(job, clip, audio)
-        if clip["status"] != "error" and clip.get("captions", True) and yt_model:
-            # The clip was found with YouTube's transcript. What is shown on screen comes from our own model,
-            # run on just this clip: full punctuation, nothing blanked out, timings to the word.
+        if clip["status"] != "error" and clip.get("captions", True) and yt:
+            # the clip was found with YouTube's transcript; listen locally if needed so word timings are accurate
             a0, b0 = max(lo, int((clip["start"] - 1.5) * 16000)), min(hi, int((clip["end"] + 1.5) * 16000))
+            tw = []
             try:
-                tw = [dict(w, s=round(w["s"] + a0 / 16000, 2), e=round(w["e"] + a0 / 16000, 2))
-                      for w in transcribe.transcribe(audio[a0:b0], lang=yt_model)]
-            except Exception:  # noqa: BLE001 - the clip is still made, with YouTube's words
+                asr_hint = yt_model or yt_code or speech or "auto"
+                if len(audio[a0:b0]) >= 1600:
+                    tw = [dict(w, s=round(w["s"] + a0 / 16000, 2), e=round(w["e"] + a0 / 16000, 2))
+                          for w in transcribe.transcribe(audio[a0:b0], lang=asr_hint)]
+            except Exception:  # noqa: BLE001
                 tw = []
             if len(tw) >= 3:
                 exact[clip["id"]] = (a0 / 16000, b0 / 16000, tw)
@@ -1983,7 +2074,7 @@ def _run_job(job):
         if fetch_model.state[speech]["doing"]:
             _set(job, stage=f"Waiting for the {fetch_model.label(speech)} speech model to finish downloading")
         fetch_model.ensure(speech, start=False)      # waits for a download already running, else says what to do
-    if not forcing and not cached_words and not resuming and existing_src and existing_src.get("words_path") and Path(existing_src["words_path"]).is_file():
+    if not forcing and not cached_words and not resuming and not o.get("force_reimport") and not drive_modified and existing_src and existing_src.get("words_path") and Path(existing_src["words_path"]).is_file():
         try:
             shutil.copy2(existing_src["words_path"], d / "words.json")
             words = json.loads((d / "words.json").read_text(encoding="utf-8"))
@@ -2192,6 +2283,13 @@ def _run_job(job):
         if o.get("source_url"):
             src_url = o["source_url"]
         w_file = d / "words.json"
+        gd_meta = gdrive.parse_gdrive_url(src_url) if media.is_gdrive(src_url) else {}
+        src_disk_sz = 0
+        try:
+            if job.get("source_path") and Path(job["source_path"]).is_file():
+                src_disk_sz = Path(job["source_path"]).stat().st_size
+        except OSError:
+            src_disk_sz = 0
         s_rec = sources.upsert_source(
             uid=job["user"],
             url=src_url,
@@ -2200,6 +2298,9 @@ def _run_job(job):
             local_file_path=job.get("source_path") or "",
             duration=float(job.get("duration") or 0.0),
             words_path=str(w_file) if w_file.is_file() else "",
+            file_size_bytes=int(o.get("drive_size_bytes") or src_disk_sz or 0),
+            drive_file_id=str(o.get("drive_file_id") or gd_meta.get("file_id") or ""),
+            drive_modified_at=str(o.get("drive_modified_at") or ""),
         )
         s_id_recorded = s_rec["id"]
         ivs = [[c["start"], c["end"]] for c in clips]
@@ -2300,7 +2401,7 @@ def _worker(quick_only=False):
 
 def _pick_up_after_restart():
     """Videos and single clips that were being made when the server stopped: queued again, oldest first."""
-    waiting = sorted((j for j in all_jobs() if j.get("status") == "queued" and j.get("resume")), key=lambda j: j["created"])
+    waiting = sorted((j for j in all_jobs() if j.get("status") == "queued" and j.get("resume")), key=lambda j: float(j.get("created") or j.get("created_at") or 0.0))
     for j in waiting:
         _q.put(("job", j["id"], None), user=j["user"])
     for j in all_jobs():

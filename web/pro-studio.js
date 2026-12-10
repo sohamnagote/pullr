@@ -1,4 +1,4 @@
-/* PULLR Pro Effects, Word-Perfect Transcript & Maximum Quality Export Workspace */
+/* KLYP STUDIO Pro Effects, Word-Perfect Transcript & Maximum Quality Export Workspace */
 (function () {
   "use strict";
   const $ = (s, r = document) => r.querySelector(s);

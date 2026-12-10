@@ -221,6 +221,35 @@ video_sources = sa.Table(
     sa.Column("last_used_at", sa.Float, nullable=False),
     sa.Column("clip_count", sa.Integer, default=0),
     sa.Column("notes", sa.Text, default=""),
+    sa.Column("file_size_bytes", sa.BigInteger, default=0),
+    sa.Column("original_deleted", sa.Boolean, default=False),
+    sa.Column("original_deleted_at", sa.Float, nullable=True),
+    sa.Column("keep_forever", sa.Boolean, default=False),
+    sa.Column("exclude_auto_delete", sa.Boolean, default=False),
+    sa.Column("retention_policy", sa.String(32), default="inherit"),
+    sa.Column("retention_anchor", sa.String(24), default=""),
+    sa.Column("retention_custom_value", sa.Integer, default=0),
+    sa.Column("retention_custom_unit", sa.String(16), default="days"),
+    sa.Column("retention_reset_at", sa.Float, nullable=True),
+    sa.Column("drive_file_id", sa.String(140), default="", index=True),
+    sa.Column("drive_modified_at", sa.String(64), default=""),
+)
+
+deletion_history = sa.Table(
+    "deletion_history", meta,
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("user_id", sa.String(64), nullable=False, index=True),
+    sa.Column("source_id", sa.String(64), default="", index=True),
+    sa.Column("title", sa.String(300), default=""),
+    sa.Column("file_path", sa.Text, default=""),
+    sa.Column("file_size_bytes", sa.BigInteger, default=0),
+    sa.Column("deleted_at", sa.Float, nullable=False, index=True),
+    sa.Column("mode", sa.String(20), default="manual"),         # manual | auto
+    sa.Column("action", sa.String(32), default="delete_original"),  # delete_original | remove_source | remove_with_clips | auto_retention
+    sa.Column("policy_used", sa.String(64), default=""),
+    sa.Column("status", sa.String(32), default="deleted"),     # deleted | failed | skipped_active | missing
+    sa.Column("reclaimed_bytes", sa.BigInteger, default=0),
+    sa.Column("error", sa.Text, default=""),
 )
 
 clip_batches = sa.Table(
@@ -291,13 +320,32 @@ clip_fingerprints = sa.Table(
 
 def init():
     meta.create_all(engine)
-    # Backward-compatible column migration for existing SQLite/Postgres databases
+    # Backward-compatible column migrations for existing SQLite/Postgres databases
     try:
         insp = sa.inspect(engine)
         cols = {c["name"] for c in insp.get_columns("clip_batches")}
         if "intervals_json" not in cols:
             with engine.begin() as c:
                 c.execute(sa.text("ALTER TABLE clip_batches ADD COLUMN intervals_json TEXT DEFAULT '[]'"))
+        vs_cols = {c["name"] for c in insp.get_columns("video_sources")}
+        vs_add = [
+            ("file_size_bytes", "INTEGER DEFAULT 0"),
+            ("original_deleted", "BOOLEAN DEFAULT 0"),
+            ("original_deleted_at", "FLOAT"),
+            ("keep_forever", "BOOLEAN DEFAULT 0"),
+            ("exclude_auto_delete", "BOOLEAN DEFAULT 0"),
+            ("retention_policy", "VARCHAR(32) DEFAULT 'inherit'"),
+            ("retention_anchor", "VARCHAR(24) DEFAULT ''"),
+            ("retention_custom_value", "INTEGER DEFAULT 0"),
+            ("retention_custom_unit", "VARCHAR(16) DEFAULT 'days'"),
+            ("retention_reset_at", "FLOAT"),
+            ("drive_file_id", "VARCHAR(140) DEFAULT ''"),
+            ("drive_modified_at", "VARCHAR(64) DEFAULT ''"),
+        ]
+        for cname, ctype in vs_add:
+            if cname not in vs_cols:
+                with engine.begin() as c:
+                    c.execute(sa.text(f"ALTER TABLE video_sources ADD COLUMN {cname} {ctype}"))
     except Exception:
         pass
 

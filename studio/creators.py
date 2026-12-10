@@ -17,8 +17,8 @@ def _root() -> Path:
 _lock = threading.RLock()
 
 DEFAULTS = {"name": "", "channel": "", "style": "bounce", "layout": "blur", "captions": True, "min_len": 15, "max_len": 60,
-            "max_clips": 6, "min_score": 80, "auto_watch": False, "buffer_min": 20, "live_per_hour": 4, "ai_every_min": 3, "ai_only_on_spike": True, "auto_jump_pct": 60,
-            "decide_mode": "both", "must_clip_min": 0, "min_gap_min": 2,
+            "max_clips": 6, "min_score": 70, "auto_watch": False, "buffer_min": 20, "live_per_hour": 4, "ai_every_min": 2, "ai_only_on_spike": True, "auto_jump_pct": 60,
+            "decide_mode": "either", "must_clip_min": 0, "min_gap_min": 2,
             "game": "", "hook_text": "", "description_text": "",
             "trigger_words": "clip that, clip it",
             "autopost": False, "accounts": [], "post_min_score": 75, "post_gap_min": 45, "daily_cap": 6,
@@ -152,7 +152,7 @@ def _fix(c: dict) -> dict:
 
 MAX_CAMPAIGNS = 10
 COLORS = 6           # how many campaign colours the app has (web/index.html, .cc0 to .cc5)
-_OWN_PIC = r"/api/discover/img\?u=[\w%.\-]{1,400}&w=\d{2,4}"      # campaign art is only ever PeakCut's own picture address
+_OWN_PIC = r"/api/discover/img\?u=[\w%.\-]{1,400}&w=\d{2,4}"      # campaign art is only ever KLYP STUDIO's own picture address
 
 
 def brief_tags(text: str) -> list:

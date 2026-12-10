@@ -1,5 +1,5 @@
 """The speech-to-text machine: a tiny service that turns pieces of audio into words, meant for a machine with a
-graphics card. The main PeakCut server sends it pieces and gets the words back (see studio/transcribe.py).
+graphics card. The main KLYP STUDIO server sends it pieces and gets the words back (see studio/transcribe.py).
 
 Run with:  python -m studio.asr_worker
 Settings:  PEAKCUT_ASR_PROVIDER=cuda, PEAKCUT_ASR_TOKEN=<shared secret>, PEAKCUT_ASR_PORT (9000),
@@ -35,7 +35,7 @@ _busy = [0]                             # requests being decoded right now
 
 # The card's memory: the speech library keeps the scratch memory of every batch it has seen and never hands it back,
 # so over days it fills the card and every request fails. The service then restarts itself (Docker starts it again,
-# the model reloads in about 20 seconds, nothing is lost: it holds no data). Meanwhile PeakCut decodes on its own
+# the model reloads in about 20 seconds, nothing is lost: it holds no data). Meanwhile KLYP STUDIO decodes on its own
 # processors, as it does whenever this machine is away.
 MEM_FULL = float(os.environ.get("PEAKCUT_ASR_MEM_FULL", "0.85"))    # restart, when idle, once this share is in use
 _CARD_ERRORS = ("cuda", "cublas", "cudnn", "out of memory", "allocation failed", "allocate")

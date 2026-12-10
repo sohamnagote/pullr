@@ -22,7 +22,8 @@ _WHISPER_VRAM_MB = {
     "medium": {"int8": 1050, "int8_float16": 1450, "float16": 2250, "float32": 4400},
     "large-v2": {"int8": 1550, "int8_float16": 1950, "float16": 3100, "float32": 6400},
     "large-v3": {"int8": 1550, "int8_float16": 1950, "float16": 3100, "float32": 6400},
-    "turbo": {"int8": 950, "int8_float16": 1200, "float16": 1850, "float32": 3600},
+    "large-v3-turbo": {"int8": 950, "int8_float16": 1250, "float16": 1850, "float32": 3600},
+    "turbo": {"int8": 950, "int8_float16": 1250, "float16": 1850, "float32": 3600},
 }
 
 _lock = threading.RLock()

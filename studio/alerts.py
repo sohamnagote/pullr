@@ -46,7 +46,7 @@ def notify(text: str, kind: str = "live", link: str = ""):
     except Exception:  # noqa: BLE001
         pass
     if configured():
-        threading.Thread(target=ctx.bind(send), args=("PeakCut: " + text,), daemon=True).start()
+        threading.Thread(target=ctx.bind(send), args=("KLYP STUDIO: " + text,), daemon=True).start()
 
 
 def digest_loop(make_summary):
@@ -84,7 +84,7 @@ _admin_sent: dict = {}
 
 def admins(key: str, title: str, body: str = "", link: str = "/admin", every: float = 1800):
     """Tell every admin at once, in the bell and by email, at most once per `every` seconds for the same `key`:
-    for trouble that stops PeakCut working for everyone (the AI provider refusing calls, for one)."""
+    for trouble that stops KLYP STUDIO working for everyone (the AI provider refusing calls, for one)."""
     now = time.time()
     if now - _admin_sent.get(key, 0) < every:
         return
@@ -100,7 +100,7 @@ def admins(key: str, title: str, body: str = "", link: str = "/admin", every: fl
             for uid, email in rows:
                 notices.add(uid, "alert", title, body, link)
                 if email:
-                    mailer.send(email, "PeakCut: " + title, title, body, "Open PeakCut", config.PUBLIC_URL + link,
+                    mailer.send(email, "KLYP STUDIO: " + title, title, body, "Open KLYP STUDIO", config.PUBLIC_URL + link,
                                 "This alert is sent at most once every half hour while the problem lasts.")
         except Exception:  # noqa: BLE001 - an alert must never break the work that raised it
             pass

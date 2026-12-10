@@ -30,11 +30,13 @@ _raw_env = os.environ.get
 
 
 def env(name: str, default=None):
-    """Read PULLR_* first when a PEAKCUT_* key is requested, preserving full backward compatibility."""
+    """Read KLYP_*, then PULLR_*, then PEAKCUT_* so existing setups stay 100% compatible."""
     if isinstance(name, str) and name.startswith("PEAKCUT_"):
-        v = _raw_env("PULLR_" + name[8:])
-        if v is not None:
-            return v
+        suffix = name[8:]
+        for prefix in ("KLYP_", "PULLR_"):
+            v = _raw_env(prefix + suffix)
+            if v is not None:
+                return v
     return _raw_env(name, default)
 
 
@@ -67,8 +69,8 @@ def _read_secret(var: str, file_var: str, pattern: str) -> str:
 
 
 # ---------------------------------------------------------------- where things live
-# Everything PeakCut keeps is in one folder. Which one: PEAKCUT_DATA in .env if it is set; otherwise the folder the
-# owner chose in Settings, Storage (kept in storage.json); otherwise "data" inside PeakCut's own folder.
+# Everything KLYP STUDIO keeps is in one folder. Which one: PEAKCUT_DATA in .env if it is set; otherwise the folder the
+# owner chose in Settings, Storage (kept in storage.json); otherwise "data" inside KLYP STUDIO's own folder.
 STORAGE_FILE = Path(env("PEAKCUT_STORAGE_FILE") or ROOT / "storage.json")
 
 
@@ -80,7 +82,7 @@ def _move_folder(old: Path, new: Path) -> bool:
         return True
     items = list(old.iterdir())
     if items:
-        print(f"\n  Moving PeakCut's folder to {new} ({len(items)} things). This is done once and can take a while...", flush=True)
+        print(f"\n  Moving KLYP STUDIO's folder to {new} ({len(items)} things). This is done once and can take a while...", flush=True)
     done = True
     for item in items:
         target = new / item.name
@@ -122,9 +124,9 @@ def _data_folder():
     try:
         new.mkdir(parents=True, exist_ok=True)
     except OSError:
-        raise SystemExit(f"\n  PeakCut's folder is set to {new}, and that can't be reached right now.\n"
-                         f"  Connect that drive and start PeakCut again, or delete {STORAGE_FILE} to go back to the\n"
-                         f"  folder inside PeakCut (your videos and clips stay where they are).\n")
+        raise SystemExit(f"\n  KLYP STUDIO's folder is set to {new}, and that can't be reached right now.\n"
+                         f"  Connect that drive and start KLYP STUDIO again, or delete {STORAGE_FILE} to go back to the\n"
+                         f"  folder inside KLYP STUDIO (your videos and clips stay where they are).\n")
     if chosen.get("move_from"):
         if _move_folder(Path(chosen["move_from"]), new):
             STORAGE_FILE.write_text(json.dumps({"path": str(new)}, indent=1), encoding="utf-8")
@@ -148,7 +150,7 @@ YT_PROXIES = [p.strip() for p in env("PEAKCUT_YT_PROXIES", "").split(",") if p.s
 # the compact model for processors; a machine with a graphics card sets PEAKCUT_ASR_MODEL to the full-precision one
 ASR_MODEL_NAME = env("PEAKCUT_ASR_MODEL", "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8")
 ASR_MODEL_DIR = MODELS_DIR / ASR_MODEL_NAME
-# Arabic: NVIDIA's FastConformer, converted for PeakCut with tools/export_arabic_model.py. Downloaded only when asked for.
+# Arabic: NVIDIA's FastConformer, converted for KLYP STUDIO with tools/export_arabic_model.py. Downloaded only when asked for.
 ASR_MODEL_AR = env("PEAKCUT_ASR_MODEL_AR", "sherpa-onnx-nemo-fastconformer-ar-int8")
 # The address names one fixed version of the file (a commit), not "the latest", and the file's fingerprint (SHA-256)
 # is checked before it is unpacked, so what is downloaded can't change unless this code changes. A mirror set with
@@ -186,7 +188,7 @@ PORT = int(env("PEAKCUT_PORT") or "8765")
 PUBLIC_URL = (env("PEAKCUT_PUBLIC_URL") or f"http://127.0.0.1:{PORT}").rstrip("/")   # e.g. https://peakcut.com
 HTTPS = PUBLIC_URL.startswith("https://")
 SESSION_DAYS = int(env("PEAKCUT_SESSION_DAYS", "30"))
-# Accounts are off by default: PeakCut opens straight into the dashboard, with no sign-in, which is what you want
+# Accounts are off by default: KLYP STUDIO opens straight into the dashboard, with no sign-in, which is what you want
 # on your own computer. On a server that other people can reach, set PEAKCUT_ACCOUNTS=1: everyone then signs up
 # and signs in, and each person only sees their own videos.
 ACCOUNTS = env("PEAKCUT_ACCOUNTS", "0") == "1"
@@ -196,7 +198,7 @@ REPO_URL = env("PEAKCUT_REPO_URL", "https://github.com/sohamnagote/pullr").strip
 FOLLOW_URL = env("PEAKCUT_FOLLOW_URL", "").strip()
 
 # ---------------------------------------------------------------- limits (per user, and for the whole server)
-# Your own PeakCut has no limits unless you set them: 0 (the default) means "none" for every limit below. The
+# Your own KLYP STUDIO has no limits unless you set them: 0 (the default) means "none" for every limit below. The
 # machine still protects itself: new work waits while the processor, memory or disk are nearly full (load.py).
 _NONE = 10 ** 7                      # what "no limit" becomes: far beyond anything real, and still a plain number
 
@@ -262,7 +264,7 @@ SMTP_PORT = int(env("PEAKCUT_SMTP_PORT", "587"))
 SMTP_USER = env("PEAKCUT_SMTP_USER", "")
 MAIL_FROM = env("PEAKCUT_MAIL_FROM", "")
 CONTACT_EMAIL = env("PEAKCUT_CONTACT_EMAIL", "")
-LEGAL_NAME = env("PEAKCUT_LEGAL_NAME", "")            # the business that runs PeakCut, for the legal pages
+LEGAL_NAME = env("PEAKCUT_LEGAL_NAME", "")            # the business that runs KLYP STUDIO, for the legal pages
 LEGAL_COUNTRY = env("PEAKCUT_LEGAL_COUNTRY", "")      # whose law applies, for the terms
 # Set to 1 on a public site with email set up: password sign-ups must then confirm their address before clipping.
 VERIFY_EMAIL = env("PEAKCUT_VERIFY_EMAIL", "0") == "1"
@@ -302,7 +304,7 @@ OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
 RELEASE = "2026-11-30"
 RELEASE_NOTICE = env("PEAKCUT_RELEASE_NOTICE", "0") == "1"
 
-# https served by PeakCut itself, without a web server in front: both files set, and the site answers on https.
+# https served by KLYP STUDIO itself, without a web server in front: both files set, and the site answers on https.
 # Meta only sends people back to https addresses after they connect Instagram. Leave empty for plain http.
 SSL_CERT = env("PEAKCUT_SSL_CERT", "")
 SSL_KEY = env("PEAKCUT_SSL_KEY", "")

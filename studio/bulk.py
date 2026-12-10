@@ -10,11 +10,11 @@ from urllib.parse import urlparse
 
 import sqlalchemy as sa
 
-from . import config, db, media, sources
+from . import config, db, gdrive, media, sources
 
 _URL_RE = re.compile(r"https?://[^\s,<>\"'\]]+", re.I)
 _SUPPORTED_DOMAINS = tuple(
-    sorted(set(config.ALLOWED_SITES) | {"youtube.com", "youtu.be", "twitch.tv", "kick.com", "instagram.com"})
+    sorted(set(config.ALLOWED_SITES) | {"youtube.com", "youtu.be", "twitch.tv", "kick.com", "instagram.com", "drive.google.com", "docs.google.com", "drive.usercontent.google.com"})
 )
 _LOCK = threading.RLock()
 
@@ -73,11 +73,13 @@ def _has_video_identifier(u: str, plat: str) -> bool:
         return bool(re.search(r"kick\.com/[^/]+/(?:videos|clips)/", low))
     if plat == "instagram":
         return bool(re.search(r"instagram\.com/(?:reel|reels|p)/[A-Za-z0-9_-]+", u, re.I))
+    if plat == "gdrive":
+        return gdrive.has_file_id(u)
     return True
 
 
 def validate_links(uid: str, raw_text: str, check_accessibility: bool = False) -> dict:
-    """Validate pasted URLs, normalize canonical IDs, detect duplicates and existing PULLR sources."""
+    """Validate pasted URLs, normalize canonical IDs, detect duplicates and existing KLYP STUDIO sources."""
     tokens = parse_bulk_urls(raw_text)
     seen_canonical: set[str] = set()
     items: list[dict] = []
@@ -117,12 +119,21 @@ def validate_links(uid: str, raw_text: str, check_accessibility: bool = False) -
                 "validation_status": "Unsupported Platform",
                 "eligible": False,
                 "action": "skip",
-                "reason": "Supported: YouTube, Twitch VODs, Kick, Instagram Reels, or direct MP4 URLs.",
+                "reason": "Supported: YouTube, Twitch VODs, Kick, Google Drive, Instagram Reels, or direct MP4 URLs.",
             })
             continue
 
         if not _has_video_identifier(raw, plat):
             counts["invalid"] += 1
+            reason_msg = "Missing video identifier (paste a single video URL, not a channel home page)."
+            if plat == "gdrive":
+                parsed_gd = gdrive.parse_gdrive_url(raw)
+                if parsed_gd.get("kind") == "folder":
+                    reason_msg = "Google Drive folder link is not supported. Paste a direct link to a single video file."
+                elif parsed_gd.get("kind") == "google_doc":
+                    reason_msg = "Google Docs/Slides/Sheets links are not video files."
+                else:
+                    reason_msg = "Missing Google Drive file ID in link (paste a /file/d/... or open?id=... link)."
             items.append({
                 "index": idx,
                 "raw_url": raw,
@@ -131,7 +142,7 @@ def validate_links(uid: str, raw_text: str, check_accessibility: bool = False) -
                 "validation_status": "Invalid URL",
                 "eligible": False,
                 "action": "skip",
-                "reason": "Missing video identifier (paste a single video URL, not a channel home page).",
+                "reason": reason_msg,
             })
             continue
 
@@ -301,14 +312,23 @@ def create_bulk_batch(
                 job_opts = dict(opts)
                 job_opts["bulk_batch_id"] = bid
                 job_opts["bulk_item_id"] = item_id
-                if act == "more_clips" and sid:
+                if it.get("drive_file_id"):
+                    job_opts["drive_file_id"] = str(it["drive_file_id"])[:140]
+                if it.get("modified_time"):
+                    job_opts["drive_modified_at"] = str(it["modified_time"])[:64]
+                if it.get("size_bytes"):
+                    job_opts["drive_size_bytes"] = int(it["size_bytes"])
+                if it.get("force_reimport") or it.get("import_state") == "modified":
+                    job_opts["force_reimport"] = True
+
+                if act == "more_clips" and sid and not job_opts.get("force_reimport") and not job_opts.get("import_only"):
                     j = jobs.create_more_clips_from_source(uid, sid, options=job_opts, creator=creator)
                     job_id = j["id"]
                     title = j.get("title") or title
                 else:
-                    # Check again if source exists in DB to avoid redundant download
-                    ex = sources.find_by_url(uid, canon)
-                    if ex:
+                    # Check again if unchanged source exists in DB to avoid redundant download
+                    ex = sources.find_by_drive_or_url(uid, job_opts.get("drive_file_id", ""), canon) if not job_opts.get("force_reimport") else None
+                    if ex and not job_opts.get("force_reimport") and not job_opts.get("import_only"):
                         sid = ex["id"]
                         j = jobs.create_more_clips_from_source(uid, sid, options=job_opts, creator=creator)
                     else:
@@ -372,13 +392,17 @@ def _live_item_view(row_dict: dict) -> dict:
             d["status"] = "cancelled"
         elif j_st == "running":
             st_low = (j.get("stage") or "").lower()
-            if "audio" in st_low or "getting" in st_low or "download" in st_low:
+            if "download" in st_low or "audio" in st_low or "getting" in st_low:
                 d["status"] = "downloading"
+            elif "validat" in st_low or "extract" in st_low:
+                d["status"] = "validating"
+            elif "align" in st_low:
+                d["status"] = "aligning"
             elif "transcrib" in st_low or "speech" in st_low or "transcript" in st_low:
                 d["status"] = "transcribing"
-            elif "moment" in st_low or "finding" in st_low or "ai" in st_low:
+            elif "moment" in st_low or "finding" in st_low or "detect" in st_low or "ai" in st_low:
                 d["status"] = "analyzing"
-            elif "clip" in st_low or "render" in st_low or "making" in st_low:
+            elif "clip" in st_low or "render" in st_low or "making" in st_low or "final" in st_low:
                 d["status"] = "rendering"
             else:
                 d["status"] = "processing"
@@ -647,6 +671,75 @@ def delete_batch(uid: str, bid: str, delete_jobs: bool = False) -> bool:
         c.execute(db.bulk_batch_items.delete().where(db.bulk_batch_items.c.batch_id == bid))
         c.execute(db.bulk_batches.delete().where(db.bulk_batches.c.id == bid, db.bulk_batches.c.user_id == uid))
     return True
+
+
+def retry_item(uid: str, bid: str, item_id: str) -> Optional[dict]:
+    """Retry a single failed/cancelled video inside a bulk/folder batch without resetting other items."""
+    from . import jobs
+    now_t = time.time()
+    with db.engine.connect() as c:
+        br = c.execute(sa.select(db.bulk_batches).where(db.bulk_batches.c.id == bid, db.bulk_batches.c.user_id == uid)).first()
+        it = c.execute(
+            sa.select(db.bulk_batch_items).where(
+                db.bulk_batch_items.c.id == item_id,
+                db.bulk_batch_items.c.batch_id == bid,
+                db.bulk_batch_items.c.user_id == uid,
+            )
+        ).first()
+    if not br or not it:
+        return None
+    opts = json.loads(br._mapping.get("options_json") or "{}")
+    d = dict(it._mapping)
+    job_opts = {**opts, "bulk_batch_id": bid, "bulk_item_id": d["id"]}
+    try:
+        if d.get("source_id") and not job_opts.get("force_reimport") and not job_opts.get("import_only"):
+            j = jobs.create_more_clips_from_source(uid, d["source_id"], options=job_opts)
+        else:
+            j = jobs.create({"type": "url", "url": d["canonical_url"], "name": d["title"]}, job_opts, enqueue=True)
+        with db.engine.begin() as c:
+            c.execute(db.bulk_batches.update().where(db.bulk_batches.c.id == bid).values(status="running", updated_at=now_t))
+            c.execute(
+                db.bulk_batch_items.update()
+                .where(db.bulk_batch_items.c.id == item_id)
+                .values(job_id=j["id"], status="queued", error="", updated_at=now_t)
+            )
+    except Exception as e:
+        with db.engine.begin() as c:
+            c.execute(
+                db.bulk_batch_items.update()
+                .where(db.bulk_batch_items.c.id == item_id)
+                .values(status="error", error=str(e)[:400], updated_at=now_t)
+            )
+    return get_batch(uid, bid)
+
+
+def cancel_item(uid: str, bid: str, item_id: str) -> Optional[dict]:
+    """Cancel one video inside a bulk/folder batch cleanly."""
+    from . import jobs
+    now_t = time.time()
+    with db.engine.connect() as c:
+        it = c.execute(
+            sa.select(db.bulk_batch_items).where(
+                db.bulk_batch_items.c.id == item_id,
+                db.bulk_batch_items.c.batch_id == bid,
+                db.bulk_batch_items.c.user_id == uid,
+            )
+        ).first()
+    if not it:
+        return None
+    jid = it._mapping.get("job_id")
+    if jid:
+        try:
+            jobs.cancel(jid)
+        except Exception:
+            pass
+    with db.engine.begin() as c:
+        c.execute(
+            db.bulk_batch_items.update()
+            .where(db.bulk_batch_items.c.id == item_id)
+            .values(status="cancelled", error="Cancelled by user.", updated_at=now_t)
+        )
+    return get_batch(uid, bid)
 
 
 def recover_pending_batches():

@@ -1,4 +1,4 @@
-"""PULLR Professional Video & Audio Effects Engine, Presets, Custom Effect Stack & Live Frame Preview.
+"""KLYP STUDIO Professional Video & Audio Effects Engine, Presets, Custom Effect Stack & Live Frame Preview.
 
 Every parameter here maps directly to genuine FFmpeg filtergraph operations—no fake controls.
 """

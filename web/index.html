@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PULLR — AI Video Clipping Studio</title>
-<link rel="icon" type="image/x-icon" href="/brand/pullr.ico">
+<title>KLYP STUDIO — AI Video Clipping Studio</title>
+<link rel="icon" type="image/x-icon" href="/brand/klyp-studio.ico">
 <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg">
 <link rel="apple-touch-icon" href="/brand/icon-192.png">
 <link rel="manifest" href="/manifest.json">
@@ -12,14 +12,30 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="PULLR">
+<meta name="apple-mobile-web-app-title" content="KLYP STUDIO">
 <script>
   (function(){
     try {
       var saved = localStorage.getItem('pullr_theme') || localStorage.getItem('peakcut_theme') || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'dark');
       document.documentElement.setAttribute('data-theme', saved);
-      if (localStorage.getItem('pullr_no_decor') === '1') {
-        document.documentElement.classList.add('no-decor');
+      var mot = localStorage.getItem('pullr_motion') || 'full';
+      document.documentElement.setAttribute('data-motion', mot);
+      if (mot === 'subtle') document.documentElement.classList.add('motion-subtle');
+      if (mot === 'reduced' || localStorage.getItem('pullr_no_decor') === '1') {
+        document.documentElement.classList.add('motion-reduced', 'no-decor');
+      }
+      var acc = localStorage.getItem('pullr_accent');
+      if (acc && /^#[0-9a-f]{6}$/i.test(acc)) {
+        document.documentElement.style.setProperty('--brand', acc);
+        document.documentElement.setAttribute('data-accent', acc);
+      }
+      var bgKey = saved === 'light' ? 'klyp_bg_light' : 'klyp_bg_dark';
+      var bgVal = localStorage.getItem(bgKey);
+      if (bgVal && /^#[0-9a-f]{6}$/i.test(bgVal)) {
+        document.documentElement.style.setProperty('--bg', bgVal);
+        document.documentElement.style.setProperty('--bg-2', bgVal);
+        document.documentElement.style.setProperty('--frame', bgVal);
+        document.documentElement.setAttribute('data-bg-custom', bgVal);
       }
     } catch(e){}
   })();
@@ -29,7 +45,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Anton&family=Poppins:wght@700;800;900&family=Montserrat:wght@700;900&family=Noto+Sans+Devanagari:wght@700;800&display=swap" rel="stylesheet">
 <style>
 /* ============================================================
-   PULLR DESIGN SYSTEM — APPLE DESIGN LANGUAGE + LIQUID GLASS
+   KLYP STUDIO DESIGN SYSTEM — APPLE DESIGN LANGUAGE + LIQUID GLASS
    ============================================================ */
 :root {
   color-scheme: light;
@@ -111,7 +127,7 @@
   --ease-smooth: cubic-bezier(0.25, 1, 0.5, 1);
 }
 
-/* ============================================================ PULLR Apple Dark Mode + Liquid Glass */
+/* ============================================================ KLYP STUDIO Apple Dark Mode + Liquid Glass */
 [data-theme="dark"] {
   color-scheme: dark;
   --bg: #000000;
@@ -543,7 +559,7 @@ html.no-decor #main {
 .cap-tag { font-size: 11px; font-weight: 600; color: var(--brand-deep); background: var(--brand-soft); padding: 2px 9px; border-radius: 9999px; }
 .cap-foot-row { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
 
-/* PULLR Apple Liquid Glass & Motion System */
+/* KLYP STUDIO Apple Liquid Glass & Motion System */
 .side {
   background: var(--glass-nav);
   backdrop-filter: var(--glass-blur-heavy);
@@ -1407,7 +1423,8 @@ img.avatar.ring{background:transparent}
 input:not([type=checkbox],[type=radio],[type=range]):focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 input::placeholder,textarea::placeholder{color:var(--faint)}
 textarea{height:auto;padding:10px 12px;resize:vertical}
-label.f{display:flex;flex-direction:column;gap:7px;font-size:12px;color:var(--dim);font-weight:600}
+label.f{display:flex;flex-direction:column;gap:7px;font-size:12px;color:var(--dim);font-weight:600;min-width:0}
+label.f select,label.f input,label.f textarea{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
 label.sw{display:flex;align-items:center;gap:12px;cursor:pointer;color:var(--text);font-weight:600}
 label.sw input{appearance:none;width:38px;height:22px;border-radius:9999px;background:#d2d2d7;position:relative;cursor:pointer;flex:none;margin:0}
 label.sw input::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
@@ -1877,7 +1894,8 @@ dialog::backdrop{background:rgba(14,12,11,.42);animation:fadein .16s ease}
 .editor video,.editor .stage img{width:100%;max-height:calc(100vh - 48px);aspect-ratio:9/16;object-fit:contain;display:block}
 .editor .panel{padding:22px;overflow:auto;display:flex;flex-direction:column;gap:14px}
 .editor h3{font-size:13px;font-weight:600;color:var(--dim);margin-top:6px}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.two>*{min-width:0}
 #toasts{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:50}
 #toasts[popover]{inset:auto 20px 20px auto;margin:0;border:0;padding:0;background:transparent;overflow:visible;color:inherit}
 .toast{background:var(--frame);color:var(--frame-text);border:1px solid var(--frame-2);border-radius:var(--r);padding:12px 16px;max-width:380px;animation:rise .2s ease;display:flex;gap:10px;align-items:center;font-weight:500}
@@ -2872,9 +2890,9 @@ a.cw-r:hover{background:#EDE3DB}a.cw-r:hover>svg{color:var(--text)}
 /* ---- Clip editor, live */
 #clipdlg:has(.ce2){width:fit-content;max-width:calc(100vw - 24px);padding:0;overflow:hidden}
 #clipdlg video:focus,#clipdlg video:focus-visible{outline:none}
-.ce2{--ch:min(680px,calc(100vh - 32px));display:grid;grid-template-columns:calc(var(--ch) * 9 / 16) minmax(320px,380px);height:var(--ch)}
-.ce2-l{background:#17110E;padding:10px;display:flex;min-height:0}
-.ce2-box{height:100%;aspect-ratio:9/16;position:relative}
+.ce2{--ch:min(720px,calc(100vh - 28px));display:grid;grid-template-columns:minmax(300px,380px) minmax(340px,430px);height:var(--ch)}
+.ce2-l{background:#17110E;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
+.ce2-box{width:100%;max-height:460px;aspect-ratio:9/16;position:relative;flex:none;margin:0 auto}
 .ce2-vid,.ce2-prev{position:absolute;inset:0}.ce2-vid[hidden],.ce2-prev[hidden]{display:none}
 .ce2-vid video{width:100%;height:100%;object-fit:contain;border-radius:10px;background:#000;display:block}
 .ce2-vid .making,.ce2-vid .err{position:absolute;inset:0;display:grid;place-items:center}
@@ -2888,7 +2906,7 @@ a.cw-r:hover{background:#EDE3DB}a.cw-r:hover>svg{color:var(--text)}
 .cp9 .pv-logo{position:absolute;display:flex;align-items:center}.cp9 .pv-logo img,.cp9 .pv-logo video{max-width:100%;max-height:100%;object-fit:contain}
 .cp9 .pv-logo.full{inset:0}.cp9 .pv-logo.full img,.cp9 .pv-logo.full video{width:100%;height:100%;object-fit:cover}
 .cp9-tag{display:none}
-.ce2-r{display:flex;flex-direction:column;gap:10px;padding:12px 14px;overflow:auto;min-height:0;background:#fff;scrollbar-width:thin}
+.ce2-r{display:flex;flex-direction:column;gap:10px;padding:12px 14px;overflow:auto;min-height:0;background:var(--surface,#fff);color:var(--text);scrollbar-width:thin}
 .ce2-head{display:flex;gap:8px;align-items:flex-start}.ce2-head>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .ce2-head b{font-size:13.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ce2-head span{font-size:11px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ce2-head em{font-style:normal;font-weight:700;color:var(--dim)}.ce2-head em.s-hi{color:var(--good)}.ce2-head i{font-style:normal;font-weight:700;color:var(--cc)}
@@ -3515,11 +3533,12 @@ textarea.cpg-in{height:auto;padding:8px 12px;resize:vertical}.cpg-in:focus{borde
   .btn,.chip{min-height:40px}
 }
 </style>
+<link rel="stylesheet" href="/assets/liquid-glass.css?v=20261210">
 </head>
 <body>
 <div class="app" id="app">
   <aside class="side" aria-label="Sidebar">
-    <div class="side-head"><img class="logo" id="brandLogo" src="/brand/logo.svg" alt="PULLR"><img class="mark" src="/brand/favicon.svg" alt="PULLR">
+    <div class="side-head"><img class="logo" id="brandLogo" src="/brand/logo.svg" alt="KLYP STUDIO"><img class="mark" src="/brand/favicon.svg" alt="KLYP STUDIO">
       <button class="icon-btn collapse" data-act="collapse" id="collapseBtn" aria-label="Collapse sidebar"></button></div>
     <nav class="nav" id="nav" aria-label="Main"></nav>
     <div class="side-foot" id="foot"></div>
@@ -3545,6 +3564,7 @@ textarea.cpg-in{height:auto;padding:8px 12px;resize:vertical}.cpg-in:focus{borde
 <div class="pop menu" id="acctpop" role="menu" hidden></div>
 
 <script src="/assets/gradient-ascii.js"></script>
+<script src="/assets/motion-engine.js?v=20261210"></script>
 <script>
 /* ============================================================ helpers */
 const $ = (s, r = document) => r.querySelector(s);
@@ -3644,7 +3664,7 @@ function renderBackendBanner() {
   b.innerHTML = `<div class="card" style="padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border:1px solid ${unavail ? "var(--bad)" : "var(--warn)"};background:${unavail ? "rgba(255,69,58,0.10)" : "rgba(255,159,10,0.10)"}">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <span class="pill ${unavail ? "bad" : "brand"}">${esc(_conn.state)}</span>
-      <span><b>${unavail ? "PULLR backend unavailable." : "Backend connection degraded — reconnecting…"}</b> <small class="sub">${esc(_conn.lastError || "Waiting for local server on 127.0.0.1")}</small></span>
+      <span><b>${unavail ? "KLYP STUDIO backend unavailable." : "Backend connection degraded — reconnecting…"}</b> <small class="sub">${esc(_conn.lastError || "Waiting for local server on 127.0.0.1")}</small></span>
     </div>
     <div class="row" style="gap:8px">
       <button type="button" class="btn sm" onclick="probeBackendNow()">Retry</button>
@@ -3699,7 +3719,7 @@ async function api(path, opt = {}) {
     r = await fetch((path.startsWith("/") ? base : "") + path, {...opt, headers, signal: opt.signal || ctrl.signal});
   } catch (err) {
     if (tid) clearTimeout(tid);
-    const msg = err?.name === "AbortError" ? "Request timed out waiting for backend." : "Cannot reach PULLR backend.";
+    const msg = err?.name === "AbortError" ? "Request timed out waiting for backend." : "Cannot reach KLYP STUDIO backend.";
     setConnState(false, msg);
     throw new Error(msg);
   }
@@ -3761,15 +3781,15 @@ function startTour() {
   if (S.view !== "overview") go("overview");
   // sel: what the step points at.  side: it lives in the sidebar (opened for the step on phones).  dock: where the card sits on phones.
   const steps = [
-    {t: "Welcome to PULLR", x: `Long videos and live streams go in, captioned vertical clips come out. Here is a quick look around.`,
+    {t: "Welcome to KLYP STUDIO", x: `Long videos and live streams go in, captioned vertical clips come out. Here is a quick look around.`,
      chips: [["link", "Paste a link"], ["scissors", "Get clips", 1], ["radio", "Live streams"]]},
-    {t: "Start with any video", x: "Paste a YouTube, Twitch or Kick link, or upload a file. PULLR finds the best moments and makes each one a captioned short.",
+    {t: "Start with any video", x: "Paste a YouTube, Twitch, Kick, or Google Drive link, or upload a file. KLYP STUDIO finds the best moments and makes each one a captioned short.",
      sel: "#addform", dock: "bottom", chips: [["link", "Paste a link"], ["up", "Upload"], ["scissors", "Make clips", 1]]},
-    {t: "Streamers", x: "See who is live right now and the biggest names. Press Start clipping live, or save a streamer and PULLR clips them every time they go live.",
+    {t: "Streamers", x: "See who is live right now and the biggest names. Press Start clipping live, or save a streamer and KLYP STUDIO clips them every time they go live.",
      sel: '#nav [data-v="discover"]', side: 1, dock: "bottom", chips: [["radio", "Live now", 1], ["plus", "Save"], ["bolt", "Auto-clip"]]},
     {t: "Campaigns", x: "Clipping for a paid campaign? Add its logo, hashtags and rules once, and every new clip follows them.",
      sel: '#nav [data-v="campaigns"]', side: 1, dock: "bottom", chips: [["coins", "Campaigns", 1], ["sliders", "Rules"], ["check", "Every clip"]]},
-    {t: "Your creators", x: "Each streamer gets a workspace with their channels, settings and clips. PULLR can record them whenever they go live.",
+    {t: "Your creators", x: "Each streamer gets a workspace with their channels, settings and clips. KLYP STUDIO can record them whenever they go live.",
      sel: '#nav [data-act="newcreator"]', side: 1, dock: "bottom", chips: [["plusc", "New creator", 1], ["radio", "Auto-record"]]},
     {t: "Every video in one place", x: "All videos holds everything you have made. Open one to trim clips, change captions or download them.",
      sel: '#nav [data-v="library"]', side: 1, dock: "bottom", chips: [["film", "All videos", 1], ["sliders", "Edit"], ["down", "Download"]]},
@@ -3890,7 +3910,7 @@ function aiCard() {
   const k = S.status.ai; if (!k) return "";
   return `<div class="card ai-home"><h2>AI</h2>
     <div class="ai-big">${k.ready ? esc(k.provider || "Ready") : "Not set up"}</div>
-    <p class="ai-sub">${k.ready ? esc(k.model || "") : "PULLR needs a working AI key to make clips."}</p>
+    <p class="ai-sub">${k.ready ? esc(k.model || "") : "KLYP STUDIO needs a working AI key to make clips."}</p>
     <div class="ai-stats"><div><b>${(k.today_calls || 0).toLocaleString()}</b><span>AI calls today</span></div>
       <div><b>${fmtK(k.today_tokens)}</b><span>Tokens today</span></div></div>
     <div class="row">${!k.ready && S.status.user?.is_admin ? `<button class="btn primary" data-act="go" data-v="usage">${ic("plus")}Add AI key</button>` : ""}<button class="btn" data-act="go" data-v="usage">View usage ${ic("arrowr")}</button></div></div>`;
@@ -3978,7 +3998,7 @@ function drawStream() {
     pl.dataset.src = src;
     const ipHost = /^[\d.]+$|^\[/.test(location.hostname);
     pl.innerHTML = k === "twitch" && ipHost
-      ? `<div class="noembed">${platLogo(k)}<b>Twitch only plays inside sites with a web address</b><span>It will play here once PULLR is on its domain, or open PULLR at localhost instead of ${esc(location.hostname)}.</span><a class="btn sm" href="${esc(p.channel)}" target="_blank" rel="noopener">Watch on Twitch ${ic("upright")}</a></div>`
+      ? `<div class="noembed">${platLogo(k)}<b>Twitch only plays inside sites with a web address</b><span>It will play here once KLYP STUDIO is on its domain, or open KLYP STUDIO at localhost instead of ${esc(location.hostname)}.</span><a class="btn sm" href="${esc(p.channel)}" target="_blank" rel="noopener">Watch on Twitch ${ic("upright")}</a></div>`
       : src ? `<iframe src="${src}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="${PLAT[k].name} live stream"></iframe>` : "";
     watchLive(pl.querySelector("iframe"));
   }
@@ -3991,7 +4011,7 @@ function drawStream() {
     ${stats.length ? `<div class="sstats">${stats.map(([v, l]) => `<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>` : ""}
     <div class="cta">${rec
       ? `<button class="btn danger" data-act="stoplive" data-j="${esc(rec)}">${ic("stop")}Stop recording</button><small>Recording now. Clips appear below as they're made.</small>`
-      : `<button class="btn primary" data-act="golive" data-url="${esc(p.channel)}"><span class="rdot"></span>Record this stream</button><small>PULLR watches it and clips the best moments as they happen.</small>`}</div>`);
+      : `<button class="btn primary" data-act="golive" data-url="${esc(p.channel)}"><span class="rdot"></span>Record this stream</button><small>KLYP STUDIO watches it and clips the best moments as they happen.</small>`}</div>`);
 }
 function liveOn(c) { return Object.entries(c.profiles || {}).filter(([k, p]) => p.live && c.channels?.[k] === p.channel).sort(([a, p], [b, q]) => (q.channel === c.channel) - (p.channel === c.channel) || a.localeCompare(b)); }
 function statusBadge(c) {
@@ -4044,7 +4064,7 @@ function openAcct() {
   const u = S.status.user;
   const on = S.status.accounts !== false;
   p.innerHTML = `${on ? `<div class="who2"><b>${esc(u.name)}</b><span>${esc(u.email)}</span></div>` : ""}
-    <button data-act="go" data-v="settings">${ic("cog")}Settings</button><button data-act="go" data-v="styles">${ic("film")}Styles</button><button data-act="toggletheme">${S.theme === "dark" ? ic("sun") : ic("moon")}${S.theme === "dark" ? "Light Mode" : "Dark Mode"}</button><button data-act="go" data-v="usage">${ic("bolt")}AI &amp; Keys</button>
+    <button data-act="go" data-v="settings">${ic("cog")}Settings</button><button data-act="go" data-v="settings" data-t="appearance">${ic("sparkles")}Button Color Wheel</button><button data-act="go" data-v="styles">${ic("film")}Styles</button><button data-act="toggletheme">${S.theme === "dark" ? ic("sun") : ic("moon")}${S.theme === "dark" ? "Light Mode" : "Dark Mode"}</button><button data-act="go" data-v="usage">${ic("bolt")}AI &amp; Keys</button>
     ${on ? `<button class="danger" data-act="logout">${ic("signout")}Sign out</button>` : ""}`;
   openPop(p, $("[data-act=acctmenu]"));
 }
@@ -4096,7 +4116,7 @@ async function openFeedback(kind = "bug", context = "") {
   if (context) { try { await navigator.clipboard.writeText(context); toast("The problem is copied. Paste it in your message.", "ok"); } catch {} }
   window.open(url, "_blank", "noopener");
 }
-// while PULLR updates itself: say what it is doing, and load the page again once the new version answers
+// while KLYP STUDIO updates itself: say what it is doing, and load the page again once the new version answers
 function updWatch() {
   if (S.updTimer) return;
   let gone = false;
@@ -4106,18 +4126,18 @@ function updWatch() {
     catch { gone = true; return; }
     if (gone || !st.found) return location.reload();
     S.status.updater = st; drawShell();
-    if (st.error) { clearInterval(S.updTimer); S.updTimer = null; toast("The update didn't work, so PULLR stayed on this version. " + st.error, "bad"); }
+    if (st.error) { clearInterval(S.updTimer); S.updTimer = null; toast("The update didn't work, so KLYP STUDIO stayed on this version. " + st.error, "bad"); }
   }, 2500);
 }
 function updateHow() {
   const up = S.status?.update, d = $("#formdlg"); if (!up || d.open) return;
-  const ai = "Update this PULLR folder to the latest version from GitHub (git pull), keep my .env and data folder as they are, install any new requirements, and restart PULLR. Read AGENTS.md first: if this folder's path is long or inside a temporary or assistant workspace, ask me before moving it to a short folder like C:\\peakcut, and never delete anything without asking.";
+  const ai = "Update this KLYP STUDIO folder to the latest version from GitHub (git pull), keep my .env and data folder as they are, install any new requirements, and restart KLYP STUDIO. Read AGENTS.md first: if this folder's path is long or inside a temporary or assistant workspace, ask me before moving it to a short folder like C:\\klyp-studio, and never delete anything without asking.";
   const cmd = (label, text) => `<h3>${label}</h3><div class="cmd"><code>${esc(text)}</code><button class="btn sm" type="button" data-act="copytext" data-t="${esc(text)}">${ic("copy")}Copy</button></div>`;
-  d.innerHTML = `<form method="dialog" class="dlg upd"><h2>${up.restart ? "The new version is ready" : "A new version of PULLR is out"}</h2>
-    <p class="help">${up.restart ? "The new files are already in the PULLR folder. <b>Close PULLR and start it again</b> to use them." : `You're on <b>${esc(up.current)}</b>. ${up.behind ? `${up.behind} update${up.behind === 1 ? " has" : "s have"} been added since.` : "Newer changes have been added since."}`} Your settings, keys and clips stay as they are.</p>
+  d.innerHTML = `<form method="dialog" class="dlg upd"><h2>${up.restart ? "The new version is ready" : "A new version of KLYP STUDIO is out"}</h2>
+    <p class="help">${up.restart ? "The new files are already in the KLYP STUDIO folder. <b>Close KLYP STUDIO and start it again</b> to use them." : `You're on <b>${esc(up.current)}</b>. ${up.behind ? `${up.behind} update${up.behind === 1 ? " has" : "s have"} been added since.` : "Newer changes have been added since."}`} Your settings, keys and clips stay as they are.</p>
     ${up.notes.length ? `<ul>${up.notes.map(n => `<li>${esc(n.title)} <small>${esc(n.date)}</small></li>`).join("")}</ul>` : ""}
-    ${up.restart ? "" : cmd("Ask your AI coding assistant (Claude, Cursor, Copilot...)", ai) + cmd("Or run it yourself, in the PULLR folder", "git pull && pip install -r requirements.txt")}
-    <p class="sub">${up.restart ? "" : "Then stop PULLR and start it again. With Docker, run <code>git pull && docker compose up -d --build</code> instead. "}<a class="lnk" href="${esc(up.url)}" target="_blank" rel="noopener">See every change on GitHub</a></p>
+    ${up.restart ? "" : cmd("Ask your AI coding assistant (Claude, Cursor, Copilot...)", ai) + cmd("Or run it yourself, in the KLYP STUDIO folder", "git pull && pip install -r requirements.txt")}
+    <p class="sub">${up.restart ? "" : "Then stop KLYP STUDIO and start it again. With Docker, run <code>git pull && docker compose up -d --build</code> instead. "}<a class="lnk" href="${esc(up.url)}" target="_blank" rel="noopener">See every change on GitHub</a></p>
     <div class="dlg-foot"><button class="btn" value="later">Remind me next version</button>${S.status.updater?.can ? `<button class="btn" value="ok">Close</button><button class="btn primary" type="button" data-act="updnow" autofocus>Update now</button>` : `<button class="btn primary" value="ok" autofocus>Got it</button>`}</div></form>`;
   d.onclose = () => { if (d.returnValue === "later") { try { localStorage.setItem("peakcut_update_seen", up.latest); } catch {} drawShell(); } };
   d.returnValue = "ok"; d.showModal();
@@ -4137,7 +4157,7 @@ function moveInd() {
   requestAnimationFrame(() => { ind.style.width = w + "px"; ind.style.transform = `translateX(${x}px)`; });
   lastInd = {x, w};
 }
-function drawShell() {  const nav = (v, icon, label, extra = "") => `<button class="nav-item ${S.view === v ? "on" : ""}" data-act="go" data-v="${esc(v)}" title="${esc(label)}">${icon}<span class="label">${esc(label)}</span>${extra}</button>`;
+function drawShell() {  const nav = (v, icon, label, extra = "") => `<button type="button" class="nav-item ${S.view === v ? "on" : ""}" data-act="go" data-v="${esc(v)}" title="${esc(label)}">${icon}<span class="label">${esc(label)}</span>${extra}</button>`;
   const logoEl = $("#brandLogo");
   if (logoEl) logoEl.src = S.theme === "light" ? "/brand/logo-light.svg" : "/brand/logo.svg";
   put($("#nav"), nav("overview", navIc("home", "overview"), "Home") +
@@ -4162,9 +4182,9 @@ function drawShell() {  const nav = (v, icon, label, extra = "") => `<button cla
     `<button class="nav-item" data-act="newcreator" title="New creator">${ic("plusc")}<span class="label">New streamer</span></button>`);
   const st = S.status;
   const k = S.status.ai;
-  put($("#foot"), (k ? `<button class="ai-card ${S.view === "usage" ? "on" : ""}" data-act="go" data-v="usage" title="${k.ready ? `AI: ${esc(k.provider || "ready")}, ${k.today_calls || 0} calls today` : "The AI is not set up"}">
+  put($("#foot"), (k ? `<button type="button" class="ai-card ${S.view === "usage" ? "on" : ""}" data-act="go" data-v="usage" title="${k.ready ? `AI: ${esc(k.provider || "ready")}, ${k.today_calls || 0} calls today` : "The AI is not set up"}">
       <span class="ai-ic">${ic("bolt")}</span><span class="ai-tx"><small>AI &amp; Keys</small><b>${k.ready ? esc(k.provider || "Ready") : "Not set up"}</b></span>${k.ready ? `<span class="ai-n">${(k.today_calls || 0).toLocaleString()} today</span>` : ""}</button>` : "") +
-    (S.status.user ? `<div class="me ${S.view === "settings" ? "on" : ""}"><button class="me-btn ${S.view === "settings" ? "on" : ""}" data-act="acctmenu" aria-haspopup="menu" aria-expanded="false">${meAvatar(S.status.user)}
+    (S.status.user ? `<div class="me ${S.view === "settings" ? "on" : ""}"><button type="button" class="me-btn ${S.view === "settings" ? "on" : ""}" data-act="acctmenu" aria-haspopup="menu" aria-expanded="false">${meAvatar(S.status.user)}
       <span class="who">${S.status.accounts === false ? `<b>Settings</b><span>Appearance, AI, integrations</span>` : `<b>${esc(S.status.user.name)}</b><span>${esc(S.status.user.email)}</span>`}</span></button>
       <button class="icon-btn bell" data-act="bell" title="Notifications" aria-label="Notifications${S.status.unread ? `, ${S.status.unread} new` : ""}" aria-haspopup="dialog">${ic("bell")}${S.status.unread ? `<span class="dotn">${S.status.unread > 9 ? "9+" : S.status.unread}</span>` : ""}</button></div>` : ""));
   const c = creator();
@@ -4211,9 +4231,9 @@ function drawShell() {  const nav = (v, icon, label, extra = "") => `<button cla
   act = `${pmBtn}${themeBtn}${refBtn}`;
   const me = S.status.user;
   const kk = S.status.ai;
-  const toolBar = S.status.no_ffmpeg ? `<div class="vb" role="alert">${ic("warn")}<span><b>PULLR can't make clips yet: ffmpeg isn't installed on this computer.</b> Open a terminal, run <code>winget install Gyan.FFmpeg</code> (Mac: <code>brew install ffmpeg</code>, Linux: <code>sudo apt install ffmpeg</code>), then restart PULLR.</span></div>` : "";
-  const aiBar = !toolBar && S.status.ai?.problem && me?.is_admin && S.view !== "usage" ? `<div class="vb" role="status">${ic("warn")}<span><b>The AI isn't answering.</b> ${esc(S.status.ai.problem)} PULLR can't pick clips until this is fixed.</span><button class="btn sm primary" data-act="go" data-v="usage">Open AI</button></div>` : "";
-  const diskBar = !toolBar && S.status.disk_full && S.view !== "settings" ? `<div class="vb" role="alert">${ic("warn")}<span><b>The drive PULLR saves to is almost full, so it can't take new videos.</b> Free up space or move the storage folder.</span>${me?.is_admin ? `<button class="btn sm primary" data-act="go" data-v="settings" data-tab="storage">Open Storage</button>` : ""}</div>` : "";
+  const toolBar = S.status.no_ffmpeg ? `<div class="vb" role="alert">${ic("warn")}<span><b>KLYP STUDIO can't make clips yet: ffmpeg isn't installed on this computer.</b> Open a terminal, run <code>winget install Gyan.FFmpeg</code> (Mac: <code>brew install ffmpeg</code>, Linux: <code>sudo apt install ffmpeg</code>), then restart KLYP STUDIO.</span></div>` : "";
+  const aiBar = !toolBar && S.status.ai?.problem && me?.is_admin && S.view !== "usage" ? `<div class="vb" role="status">${ic("warn")}<span><b>The AI isn't answering.</b> ${esc(S.status.ai.problem)} KLYP STUDIO can't pick clips until this is fixed.</span><button class="btn sm primary" data-act="go" data-v="usage">Open AI</button></div>` : "";
+  const diskBar = !toolBar && S.status.disk_full && S.view !== "settings" ? `<div class="vb" role="alert">${ic("warn")}<span><b>The drive KLYP STUDIO saves to is almost full, so it can't take new videos.</b> Free up space or move the storage folder.</span>${me?.is_admin ? `<button class="btn sm primary" data-act="go" data-v="settings" data-tab="storage">Open Storage</button>` : ""}</div>` : "";
   const activeJ = S.jobs.find(x => x.status === "running" || x.status === "queued");
   const hp = S.livePerf || {};
   const hwTxt = hp.cpu ? `CPU ${hp.cpu.usage_pct ?? 0}%${hp.gpu?.available ? ` · GPU ${hp.gpu.utilization_pct ?? 0}% (${hp.gpu.vram_used_mb}/${hp.gpu.vram_total_mb} MiB)` : ""}` : "";
@@ -4224,7 +4244,7 @@ function drawShell() {  const nav = (v, icon, label, extra = "") => `<button cla
     return `<div class="vb" role="status" style="gap:10px;flex-wrap:wrap"><span class="spin" style="width:14px;height:14px;border-width:2px"></span><span style="min-width:0;flex:1 1 280px"><b>${esc(activeJ.title || activeJ.source?.name || "Processing")}</b> · ${esc(activeJ.stage || "Working")} · <b data-pp="${esc(activeJ.id)}">${pr <= 0.015 ? "Starting…" : `${Math.floor(pr * 100)}%`}</b> · <b data-eta="${esc(activeJ.id)}">${esc(eta)}</b>${det ? ` <span class="sub">(${esc(det)})</span>` : ""}</span>${hwTxt ? `<span class="pill brand" style="font-size:11px">${esc(hwTxt)}</span>` : ""}</div>`;
   })() : "";
   put($("#vbanner"), toolBar ? toolBar : diskBar ? diskBar : aiBar ? aiBar : activeBar ? activeBar : me && me.verified === false ? `<div class="vb" role="status">${ic("warn")}<span>Confirm your email to start clipping. We sent a link to <b>${esc(me.email)}</b>.</span><button class="btn sm" data-act="resendverify">Send a new link</button></div>`
-    : kk && kk.ready === false && S.view !== "usage" ? `<div class="vb" role="status">${ic("bolt")}<span>${me?.is_admin ? "Add your AI key. PULLR needs a key to detect clips." : "The AI isn't configured on this server yet."}</span>${me?.is_admin && S.view !== "settings" ? `<button class="btn sm primary" data-act="go" data-v="usage">${ic("plus")}Add AI key</button>` : ""}</div>` : "");
+    : kk && kk.ready === false && S.view !== "usage" ? `<div class="vb" role="status">${ic("bolt")}<span>${me?.is_admin ? "Add your AI key. KLYP STUDIO needs a key to detect clips." : "The AI isn't configured on this server yet."}</span>${me?.is_admin && S.view !== "settings" ? `<button class="btn sm primary" data-act="go" data-v="usage">${ic("plus")}Add AI key</button>` : ""}</div>` : "");
   put($("#tpic"), pic); $("#tpic").classList.toggle("live", !!(c && (c.live_job || liveOn(c).length)));
   put($("#utabs"), tabs); moveInd(); $(".topbar").classList.toggle("tabbed", !!tabs);
   put($("#title"), `<span>${esc(title)}</span>`); put($("#subtitle"), subHtml ?? esc(sub)); put($("#actions"), act);
@@ -4236,7 +4256,7 @@ function drawShell() {  const nav = (v, icon, label, extra = "") => `<button cla
 }
 
 /* ---------------------------------------------------------------- Live now
-   Find a streamer and press one button: they become a streamer with auto-record on, so PULLR records and clips
+   Find a streamer and press one button: they become a streamer with auto-record on, so KLYP STUDIO records and clips
    them every time they go live. Live ones: "Start clipping" (recording starts within seconds). Offline ones: "Save
    streamer" (recording starts by itself the moment they go live).
    Who is live plays in one big player (muted) with a moving list of the others beside it; pick one to watch it.
@@ -4340,8 +4360,8 @@ function firstAsk(c, r, existed) {
     const d = $("#formdlg"), lv = r.live;
     d.innerHTML = `<form method="dialog" class="dlg first">
       <div class="peek-top">${dzAv(r, "fp-av")}<div class="fp-who"><b>${esc(c.name)} ${existed ? "is in your creators" : "is added"}</b><span>${lv ? `Live right now${lv.viewers ? ` · ${Number(lv.viewers).toLocaleString()} watching` : ""}` : "Offline right now"}</span></div></div>
-      <p class="help">${lv ? "Start recording and the first clips arrive in a few minutes." : `${esc(c.name)} is offline. PULLR can start recording by itself the moment they go live:`}</p>
-      <label class="sw"><input type="checkbox" id="fa_auto" checked><span>Always start recording when ${esc(c.name)} goes live<small>PULLR checks every two minutes, day and night. You can turn this off in Setup.</small></span></label>
+      <p class="help">${lv ? "Start recording and the first clips arrive in a few minutes." : `${esc(c.name)} is offline. KLYP STUDIO can start recording by itself the moment they go live:`}</p>
+      <label class="sw"><input type="checkbox" id="fa_auto" checked><span>Always start recording when ${esc(c.name)} goes live<small>KLYP STUDIO checks every two minutes, day and night. You can turn this off in Setup.</small></span></label>
       <div class="dlg-foot">${lv ? `<button class="btn" value="no">Not now</button>` : ""}${lv ? `<button class="btn primary" value="rec" autofocus><span class="rdot"></span>Start recording</button>` : `<button class="btn primary" value="save" autofocus>Done</button>`}</div></form>`;
     d.onclose = async () => {
       if (d.open) return;          // a late "closed" from the popup before this one: this one is still up
@@ -4370,9 +4390,9 @@ document.addEventListener("keydown", e => {      // the suggestion rows are not 
    once per release. Plain and formal. */
 const WN_VER = "2026-11-26";                 // the same string as config.RELEASE on the server
 const WN_TITLE = "Your AI key";
-// post: only shown to people who can post from PULLR yet
+// post: only shown to people who can post from KLYP STUDIO yet
 const WN = [
-  {ic: "bolt", t: "A working AI key is needed", tag: "Important", d: "Without one PULLR makes no clips and records nothing. It no longer picks moments by sound."},
+  {ic: "bolt", t: "A working AI key is needed", tag: "Important", d: "Without one KLYP STUDIO makes no clips and records nothing. It no longer picks moments by sound."},
   {ic: "sliders", t: "A simpler AI page", tag: "New", d: "Pick a service, paste your key and choose a model. For Gemini, only models your key can use are listed."},
   {ic: "user", t: "More AI services", tag: "New", d: "DeepSeek, Mistral, Together, Kimi, Qwen, LM Studio and more. Get a key shows the free ones."},
   {ic: "up", t: "Update from the dashboard", tag: "New", d: "Press Update now on the notice, or switch on automatic updates in Settings, Updates (off by default)."},
@@ -4463,13 +4483,13 @@ function keepStarting(jobs) {        // after a refresh from the server: keep th
   }
   return jobs;
 }
-const updatesPage = () => `<div class="wn-page"><div class="wn-hero"><span class="wn-k">${esc(WN_TITLE)}</span><h2>What's new in PULLR</h2><p>The biggest changes, in one place.</p></div>
+const updatesPage = () => `<div class="wn-page"><div class="wn-hero"><span class="wn-k">${esc(WN_TITLE)}</span><h2>What's new in KLYP STUDIO</h2><p>The biggest changes, in one place.</p></div>
   <div class="wn-grid">${updRows()}</div></div>`;
 function whatsNewOnce(force, after) {   // the pop-up, once per release; `after` runs once it is closed
   const then = () => after && after();
   if (!force) { try { if (localStorage.getItem("wn_seen") === WN_VER) return then(); } catch { return then(); } }
   const d = $("#formdlg"); if (d.open) return;
-  d.innerHTML = `<form method="dialog" class="dlg wn-dlg"><div class="wn-hero"><span class="wn-k">${ic("bolt")}${esc(WN_TITLE)}</span><h2>What's new in PULLR</h2>
+  d.innerHTML = `<form method="dialog" class="dlg wn-dlg"><div class="wn-hero"><span class="wn-k">${ic("bolt")}${esc(WN_TITLE)}</span><h2>What's new in KLYP STUDIO</h2>
       <p>Your clips, your look: ${wnList().length} big new things.</p><button class="wn-x" value="ok" aria-label="Close">${ic("x")}</button></div>
     <div class="wn-body"><div class="wn-grid">${updRows()}</div></div>
     <div class="dlg-foot wn-foot"><button class="btn ghost sm" value="see">See all on one page ${ic("arrowr")}</button><button class="btn primary" value="ok" autofocus>Got it</button></div></form>`;
@@ -4482,7 +4502,7 @@ function checkRelease() {
   const r = S.status?.release; if (!r || r === WN_VER || S.relTold === r) return;
   S.relTold = r;
   const d = $("#formdlg"); if (d.open) return;
-  d.innerHTML = `<form method="dialog" class="dlg wn-dlg wn-new"><div class="wn-hero"><span class="wn-k">${ic("bolt")}Update ready</span><h2>A new version of PULLR is out</h2>
+  d.innerHTML = `<form method="dialog" class="dlg wn-dlg wn-new"><div class="wn-hero"><span class="wn-k">${ic("bolt")}Update ready</span><h2>A new version of KLYP STUDIO is out</h2>
       <p>Refresh to get it. Recordings and videos keep going while you do.</p></div>
     <div class="dlg-foot wn-foot"><button class="btn ghost" value="later">Later</button><button class="btn primary" value="go" autofocus>Refresh now</button></div></form>`;
   d.onclose = () => { if (d.open) return; const v = d.returnValue; d.innerHTML = ""; if (v === "go") location.href = "/app/updates"; };
@@ -4531,7 +4551,7 @@ function dzPlay(k) {
 
 function myStreamers() {
   const cs = [...S.creators].sort((a, b) => (!!b.live_job - !!a.live_job) || (liveOn(b).length - liveOn(a).length) || a.name.localeCompare(b.name));
-  if (!cs.length) return `<div class="empty"><img src="/brand/favicon.svg" alt=""><b>No streamers yet</b>Find one and PULLR clips them every time they go live.
+  if (!cs.length) return `<div class="empty"><img src="/brand/favicon.svg" alt=""><b>No streamers yet</b>Find one and KLYP STUDIO clips them every time they go live.
     <button class="btn primary" style="margin-top:12px" data-act="go" data-v="discover" data-t="find">${ic("search")}Find streamers</button></div>`;
   const n = cs.length;
   return `<div class="mc-top"><b>${n} streamer${n === 1 ? "" : "s"}</b><button class="btn sm" data-act="newcreator">${ic("plus")}Add by link</button></div>
@@ -4599,7 +4619,7 @@ function drawHomeLive() {
     <section class="hl"><div class="dz-head"><div><h3>Famous streamers</h3><p>Save one and it's clipped when they go live.</p></div>
       <button class="btn sm" data-act="go" data-v="discover">${ic("search")}Find any streamer</button></div><div class="hl-fam"></div></section>`;
   const ready = Array.isArray(S.dz.fam) || Array.isArray(S.dz.live), live = ready ? dzTrending() : [];
-  put(box.querySelector(".hl-sk"), !ready ? `<div class="dz-sk fp-sk"></div>` : live.length ? "" : `<div class="dz-empty">Nobody big is live right now. Save a streamer below and PULLR clips them the moment they go live.</div>`);
+  put(box.querySelector(".hl-sk"), !ready ? `<div class="dz-sk fp-sk"></div>` : live.length ? "" : `<div class="dz-empty">Nobody big is live right now. Save a streamer below and KLYP STUDIO clips them the moment they go live.</div>`);
   dzFill($("#fp_home"), live);
   put(box.querySelector(".hl-fam"), !ready ? dzSk(5, "fc-grid") : `<div class="fc-grid">${dzOffline().slice(0, 10).map(dzFamCard).join("")}</div>`);
 }
@@ -4894,7 +4914,7 @@ function go(v, tab, fromHistory) {
   const view = $("#view");
   if (window._gaStop) { window._gaStop(); window._gaStop = null; }
   $("#heroSlot").innerHTML = v === "overview" ? `<section class="hero"><h2>Pull the sharpest clips in seconds.</h2>
-      <p>Paste a YouTube, Twitch, or Kick link — or drop in local footage. PULLR extracts calibrated vertical shorts with accurate captions.</p><div id="add"></div></section>` : "";
+      <p>Paste a YouTube, Twitch, or Kick link — or drop in local footage. KLYP STUDIO extracts calibrated vertical shorts with accurate captions.</p><div id="add"></div></section>` : "";
   if (v === "overview") { view.innerHTML = `<div id="homeLive"></div><div id="homeCamps"></div><div id="ov"></div>`; drawHomeLive(); loadHomeLive(); drawHomeCamps(); if (!S.cp.rows || Date.now() - (S.cp.at || 0) > 600000) loadCampaigns(); }
   else if (v === "library") { view.innerHTML = `<div id="add"></div><div id="bulkBatchesBox"></div><div id="jobs"></div>`; loadBulkBatches(); }
   else if (v === "sources") { view.innerHTML = `<div id="sourcesBox"><p class="sub">Loading saved video sources…</p></div>`; loadSources(); }
@@ -4927,6 +4947,8 @@ function setTab(t) {
 /* ============================================================ add bar */
 S.addMode ||= "single";
 S.bulk ||= { text: "", items: [], summary: null, checking: false, submitting: false };
+S.bulk ||= { text: "", items: [], summary: null, checking: false, submitting: false };
+S.gdFolder ||= { url: "", recursive: true, scanning: false, submitting: false, preview: null, err: "" };
 S.bulkBatches ||= [];
 S.srcFilter ||= "all";
 S.srcSearch ||= "";
@@ -4934,15 +4956,70 @@ S.srcSearch ||= "";
 function drawAdd(variant) {
   const c = creator(), cr = c ? campRules(c, camps(c).find(e => e.key === c.campaign_use)) : null;     // the campaign in use sets the starting options
   const isBulk = !c && S.addMode === "bulk";
-  const modeBar = c ? "" : `<div class="row" style="padding:10px 14px 4px;gap:6px;border-bottom:1px solid var(--line);justify-content:space-between;align-items:center">
-    <div class="row" style="gap:6px">
-      <button type="button" class="btn sm ${!isBulk ? "primary" : "ghost"}" data-act="addmode" data-m="single">${ic("link")}Single Link</button>
+  const isGDF = !c && S.addMode === "gdrive_folder";
+  const modeBar = c ? "" : `<div class="row" style="padding:10px 14px 4px;gap:6px;border-bottom:1px solid var(--line);justify-content:space-between;align-items:center;flex-wrap:wrap">
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      <button type="button" class="btn sm ${!isBulk && !isGDF ? "primary" : "ghost"}" data-act="addmode" data-m="single">${ic("link")}Single Link</button>
       <button type="button" class="btn sm ${isBulk ? "primary" : "ghost"}" data-act="addmode" data-m="bulk">${ic("layers")}Bulk Import</button>
+      <button type="button" class="btn sm ${isGDF ? "primary" : "ghost"}" data-act="addmode" data-m="gdrive_folder">${ic("folder")}Drive Folder</button>
     </div>
-    <span class="sub" style="font-size:12px">${isBulk ? "Paste multiple YouTube, Twitch, Kick, or Reel links" : "Single URL or drag & drop video file"}</span>
+    <span class="sub" style="font-size:12px">${isGDF ? "Scan an entire Google Drive folder (including nested folders)" : isBulk ? "Paste multiple YouTube, Twitch, Kick, Google Drive, or Reel links" : "Single URL or drag & drop video file"}</span>
   </div>`;
-  const bulkBody = isBulk ? `<div style="padding:12px 14px 4px">
-    <textarea id="bulkUrls" rows="5" placeholder="Paste multiple video links (one per line, space, or comma separated)&#10;https://www.youtube.com/watch?v=...&#10;https://www.youtube.com/watch?v=..." style="width:100%;font-family:ui-monospace,monospace;font-size:12.5px;line-height:1.45">${esc(S.bulk.text || "")}</textarea>
+  const gdAuthPill = S.status?.gdrive_connected
+    ? `<span class="pill ok"><i></i>Drive OAuth Connected</span>`
+    : (S.status?.gdrive_connect ? `<a class="btn sm ghost" href="/oauth/gdrive/start">Connect Google Drive (for private folders)</a>` : `<span class="pill">Public folders ready (optional OAuth in Settings)</span>`);
+  const gdfPv = S.gdFolder.preview;
+  const gdfIgnoredBadges = gdfPv && Object.keys(gdfPv.ignored_breakdown || {}).length
+    ? Object.entries(gdfPv.ignored_breakdown).map(([k, n]) => `${n} ${k}`).join(", ")
+    : "none";
+  const gdfBody = isGDF ? `<div style="padding:12px 14px 4px">
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+      <input id="gdFolderUrl" type="url" value="${esc(S.gdFolder.url || "")}" placeholder="https://drive.google.com/drive/folders/..." style="flex:1;min-width:240px;height:36px" autocomplete="off">
+      <button type="button" class="btn sm primary" data-act="gdfscan" ${S.gdFolder.scanning ? "disabled" : ""}>${ic("refresh")}${S.gdFolder.scanning ? "Scanning Folder…" : (gdfPv ? "Refresh Folder" : "Scan Folder")}</button>
+      ${gdfPv ? `<button type="button" class="btn sm ghost" data-act="gdfclear">Cancel</button>` : ""}
+    </div>
+    <div class="row" style="margin-top:8px;gap:12px;justify-content:space-between;flex-wrap:wrap;align-items:center">
+      <label class="row" style="gap:6px;font-size:12px;color:var(--dim);cursor:pointer"><input type="checkbox" id="gdFolderRec" ${S.gdFolder.recursive ? "checked" : ""}>Include Nested Folders (recursive)</label>
+      ${gdAuthPill}
+    </div>
+    ${S.gdFolder.scanning && window.PullrProcessMotion ? `<div style="margin-top:10px">${window.PullrProcessMotion.render({ opId: "gdf_scan", kind: "gdrive_scan", label: "Scanning Drive", headline: "Inspecting folder hierarchy & video metadata", detail: S.gdFolder.recursive ? "Recursive scan enabled" : "Root folder only", status: "running" })}</div>` : ""}
+    ${S.gdFolder.err ? `<div class="lp bad" style="margin-top:8px">${ic("warn")}<span>${esc(S.gdFolder.err)}</span></div>` : ""}
+    ${gdfPv ? `<div class="card" style="padding:12px;margin-top:10px;background:var(--surface-2)">
+      <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <div>
+          <b>${esc(gdfPv.folder_name)}</b>
+          <div class="sub" style="font-size:11.5px;margin-top:2px">
+            ${gdfPv.folders_scanned} folder(s) scanned · ${gdfPv.total_discovered} file(s) discovered · <b>${gdfPv.eligible_count} eligible video(s)</b> · ${gdfPv.ignored_count} ignored (${esc(gdfIgnoredBadges)})
+            ${gdfPv.duplicate_count ? ` · ${gdfPv.duplicate_count} duplicate(s)` : ""}${gdfPv.already_imported_count ? ` · ${gdfPv.already_imported_count} already in KLYP STUDIO` : ""}${gdfPv.modified_count ? ` · ${gdfPv.modified_count} updated on Drive` : ""}
+          </div>
+          <div class="sub" style="font-size:11.5px;margin-top:2px">
+            Est. Download: <b>${fmtSize(gdfPv.total_download_bytes || 0)}</b> · Free Disk: <b>${fmtSize(gdfPv.free_disk_bytes || 0)}</b>
+            ${gdfPv.insufficient_disk ? ` <span class="pill bad">Low Disk Space!</span>` : ""}
+          </div>
+        </div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          <button type="button" class="btn sm" data-act="gdfimport" data-mode="import_only" ${!gdfPv.videos?.some(v => v.action !== "skip") || S.gdFolder.submitting ? "disabled" : ""}>${ic("down")}Import All Videos</button>
+          <button type="button" class="btn sm primary" data-act="gdfimport" data-mode="import_and_clip" ${!gdfPv.videos?.some(v => v.action !== "skip") || S.gdFolder.submitting ? "disabled" : ""}>${ic("scissors")}${S.gdFolder.submitting ? "Starting…" : "Import & Generate Clips"}</button>
+        </div>
+      </div>
+      ${(gdfPv.videos || []).length ? `<div style="max-height:240px;overflow:auto;display:grid;gap:6px">${gdfPv.videos.map((v, i) => `
+        <div class="row" style="justify-content:space-between;gap:8px;padding:7px 9px;border-radius:8px;background:var(--surface);font-size:12px;align-items:center">
+          <div class="row" style="gap:8px;align-items:center;min-width:0;flex:1">
+            <input type="checkbox" data-gdfchk="${i}" ${v.action !== "skip" ? "checked" : ""}>
+            ${v.thumbnail_url ? `<img src="${esc(v.thumbnail_url)}" alt="" style="width:44px;height:28px;object-fit:cover;border-radius:4px;flex:none">` : ""}
+            <div style="min-width:0;flex:1">
+              <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(v.name)}</div>
+              <div class="sub" style="font-size:11px">${esc(v.folder_path)} · ${v.size_bytes ? fmtSize(v.size_bytes) : "size unknown"} · ${esc(v.mime_type)}</div>
+            </div>
+          </div>
+          <span class="pill ${v.import_state === "already_imported" ? "ok" : v.import_state === "modified" ? "warn" : "brand"}" style="flex:none;font-size:11px">
+            ${v.import_state === "already_imported" ? "Cached (More Clips)" : v.import_state === "modified" ? "Updated on Drive" : "Ready"}
+          </span>
+        </div>`).join("")}</div>` : `<p class="sub" style="margin:6px 0 0">No eligible video files found in this folder.</p>`}
+    </div>` : ""}
+  </div>` : "";
+  const bulkBody = isGDF ? gdfBody : isBulk ? `<div style="padding:12px 14px 4px">
+    <textarea id="bulkUrls" rows="5" placeholder="Paste multiple video links (one per line, space, or comma separated)&#10;https://www.youtube.com/watch?v=...&#10;https://drive.google.com/file/d/.../view" style="width:100%;font-family:ui-monospace,monospace;font-size:12.5px;line-height:1.45">${esc(S.bulk.text || "")}</textarea>
     <div class="row" style="margin-top:8px;gap:8px;justify-content:space-between;flex-wrap:wrap">
       <div class="row" style="gap:8px;align-items:center">
         <button type="button" class="btn sm primary" data-act="bulkvalidate" ${S.bulk.checking ? "disabled" : ""}>${ic("check")}${S.bulk.checking ? "Validating…" : "Import Links"}</button>
@@ -4952,21 +5029,21 @@ function drawAdd(variant) {
       <span class="sub" style="font-size:12px">Links are validated before any download starts.</span>
     </div>
     <div id="bulkPreviewBox" style="margin-top:10px"></div>
-  </div>` : `<div class="composer-input">${ic("link")}<input id="url" placeholder="Paste a YouTube, Twitch or Kick video link" autocomplete="off" aria-label="Video link"></div>`;
+  </div>` : `<div class="composer-input">${ic("link")}<input id="url" placeholder="Paste a YouTube, Twitch, Kick, or Google Drive video/folder link" autocomplete="off" aria-label="Video link"></div>`;
 
   $("#add").innerHTML = `<form class="composer ${variant === "hero" ? "big" : "compact"}" id="addform">
     ${modeBar}
     ${bulkBody}
     <div class="att" id="att"><div><div class="att-in" id="attIn"></div></div></div>
     <div class="composer-bar">
-      ${isBulk ? "" : `<button type="button" class="chip" data-act="pickfile" title="Upload a video file (or drop it here)">${ic("up")}Upload</button>`}
+      ${isBulk || isGDF ? "" : `<button type="button" class="chip" data-act="pickfile" title="Upload a video file (or drop it here)">${ic("up")}Upload</button>`}
       ${c || !S.mc.list.some(e => e.ready !== false) ? "" : picker("o_camp", "Campaign", [{v: "", label: "No campaign", icon: "money"}, ...S.mc.list.filter(e => e.ready !== false).map(e => ({v: e.key, label: e.name, img: e.logo && !isMovie(e.logo) ? campLogoUrl(LIBC, e) : "", icon: "coins"}))], "")}
       ${c ? "" : picker("o_creator", "File under streamer", [{v:"", label:"No streamer", icon:"user"}, ...S.creators.map(x => ({v:x.id, label:x.name, img:x.profile?.pic && x.profile.channel === x.channel ? avatarUrl(x) : ""}))], "")}
       ${c || !tplAll().length ? "" : tplChip("o_tpl", S.tpl.default)}
       <button type="button" class="chip on" id="o_capbtn" data-act="togglecap" aria-pressed="true" title="Toggle burned-in video captions">${ic("chat")}<span id="o_caplbl">With Captions</span></button>
       <span class="grow"></span>
       ${c ? "" : `<button type="button" class="chip chip-ic" data-act="toggleopts" aria-expanded="false" title="Options" aria-label="Options">${ic("sliders")}</button>`}
-      ${isBulk ? `<button type="button" class="btn primary" id="bulkGoBtn" data-act="bulkgo" ${!(S.bulk.items || []).some(x => x.action === "import" || x.action === "more_clips") || S.bulk.submitting ? "disabled" : ""}>${ic("scissors")}${S.bulk.submitting ? "Queuing…" : "Generate Clips for All"}</button>` : `<button class="btn primary" id="goBtn">${ic("scissors")}Make clips</button>`}
+      ${isGDF ? "" : isBulk ? `<button type="button" class="btn primary" id="bulkGoBtn" data-act="bulkgo" ${!(S.bulk.items || []).some(x => x.action === "import" || x.action === "more_clips") || S.bulk.submitting ? "disabled" : ""}>${ic("scissors")}${S.bulk.submitting ? "Queuing…" : "Generate Clips for All"}</button>` : `<button class="btn primary" id="goBtn">${ic("scissors")}Make clips</button>`}
     </div>
     <p class="hq-note" id="hqnote" hidden>${ic("bolt")}This style zooms in, so its clips are fetched in high quality. They take a little longer.</p>
     ${c ? "" : `<div class="composer-opts" inert><div class="og">
@@ -5185,14 +5262,14 @@ const VIDEO_EXT = /\.(mp4|mov|mkv|webm|m4v|ts|flv)$/i;
 const fmtLen = s => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
 const fmtSize = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";
 const isChannel = u => /^(https?:\/\/)?(www\.)?(twitch\.tv|kick\.com)\/[A-Za-z0-9_]+\/?$/.test(u) || /youtube\.com\/(@[^/]+|channel\/[^/]+)\/?(live|videos|streams)?\/?$/.test(u);
-const looksLink = u => /^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|twitch\.tv|kick\.com)\//i.test(u);
+const looksLink = u => /^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|twitch\.tv|kick\.com|drive\.google\.com|docs\.google\.com|drive\.usercontent\.google\.com)\//i.test(u);
 // People paste "youtu.be/...", "www.youtube.com/..." or a whole share message with the link somewhere inside it:
 // the link is picked out and given its https://, so it is never refused as "not a full link".
 function pickLink(raw) {
-  const m = String(raw || "").match(/(https?:\/\/)?((?:[\w-]+\.)*(?:youtube\.com|youtu\.be|twitch\.tv|kick\.com)\/[^\s<>"']+)/i);
+  const m = String(raw || "").match(/(https?:\/\/)?((?:[\w-]+\.)*(?:youtube\.com|youtu\.be|twitch\.tv|kick\.com|drive\.google\.com|docs\.google\.com|drive\.usercontent\.google\.com)\/[^\s<>"']+)/i);
   return m ? (m[1] ? m[0] : "https://" + m[2]).replace(/[),.!?]+$/, "") : "";
 }
-const fullLink = u => /[?&]v=[\w-]{11}\b|youtu\.be\/[\w-]{11}\b|\/(shorts|live|embed)\/[\w-]{11}\b|twitch\.tv\/videos\/\d{6,}|clips\.twitch\.tv\/\w|twitch\.tv\/\w+\/clip\/\w|kick\.com\/[\w-]+\/(videos?|clips?)\/[\w-]{6,}/i.test(u);
+const fullLink = u => /[?&]v=[\w-]{11}\b|youtu\.be\/[\w-]{11}\b|\/(shorts|live|embed)\/[\w-]{11}\b|twitch\.tv\/videos\/\d{6,}|clips\.twitch\.tv\/\w|twitch\.tv\/\w+\/clip\/\w|kick\.com\/[\w-]+\/(videos?|clips?)\/[\w-]{6,}|(?:drive|docs)\.google\.com\/(?:(?:u\/\d+\/)?(?:file\/)?d\/[A-Za-z0-9_-]{10,}|(?:open|uc)\?[^#\s]*\bid=[A-Za-z0-9_-]{10,})|drive\.usercontent\.google\.com\/download\?[^#\s]*\bid=[A-Za-z0-9_-]{10,}/i.test(u);
 const batchMax = () => S.status.max_batch || 5;
 const batchUsed = A => A.files.length + A.links.filter(l => l.state !== "bad").length;
 const newId = () => Math.random().toString(36).slice(2);
@@ -5251,7 +5328,7 @@ function drawAtt() {
     }, {once: true}));
   }
   $("#att")?.classList.toggle("has", !!h);
-  const u = $("#url"); if (u) u.placeholder = A.links.length || A.files.length ? "Paste another link" : "Paste a YouTube, Twitch or Kick video link";
+  const u = $("#url"); if (u) u.placeholder = A.links.length || A.files.length ? "Paste another link" : "Paste a YouTube, Twitch, Kick, or Google Drive video link";
   const b = $("#goBtn");
   if (b) { b.disabled = A.busy;
     const k = A.files.length + A.links.filter(l => l.state === "ok").length;
@@ -5265,7 +5342,7 @@ async function lookUp(u) {
     if (e instanceof TypeError) {           // the request itself dropped (network blip): try once more quietly
       await new Promise(r => setTimeout(r, 800));
       try { return await api("/api/preview?url=" + encodeURIComponent(u)); }
-      catch (e2) { throw new Error(e2 instanceof TypeError ? "Couldn't reach PULLR to check that link. Check your connection and paste it again." : e2.message); }
+      catch (e2) { throw new Error(e2 instanceof TypeError ? "Couldn't reach KLYP STUDIO to check that link. Check your connection and paste it again." : e2.message); }
     }
     throw e;
   }
@@ -5290,8 +5367,16 @@ function onLink(input) {
   clearTimeout(linkTimer);
   const A = att(), raw = input.value.trim(), u = pickLink(raw) || raw;
   if (!u) { A.note = null; return drawAtt(); }
+  if (/(?:drive\.google\.com\/(?:drive\/(?:mobile\/|u\/\d+\/)?)?folders\/|(?:embeddedfolderview|folderview)\?[^#]*id=)[A-Za-z0-9_-]{10,}/i.test(u)) {
+    input.value = "";
+    S.addMode = "gdrive_folder";
+    S.gdFolder = { ...S.gdFolder, url: u, preview: null, err: "" };
+    drawAdd(S.view === "overview" ? "hero" : "compact");
+    document.querySelector('[data-act="gdfscan"]')?.click();
+    return;
+  }
   if (isChannel(u)) { A.note = "That's a channel, not a video. To clip their live streams, add them as a streamer and press Start recording."; return drawAtt(); }
-  if (!looksLink(u)) { A.note = u.length > 10 ? "Paste a full YouTube, Twitch or Kick video link." : null; return drawAtt(); }
+  if (!looksLink(u)) { A.note = u.length > 10 ? "Paste a full YouTube, Twitch, Kick, or Google Drive video link." : null; return drawAtt(); }
   A.note = null; drawAtt();
   if (fullLink(u)) return takeLink(A, u, input);
   linkTimer = setTimeout(() => { if (input.value.trim() === u) takeLink(A, u, input); }, 900);   // other link shapes: take it once typing stops
@@ -5410,7 +5495,7 @@ async function makeClipsRun() {
   }
   if (!canGo(A)) {
     const bad = A.links.find(l => l.state === "bad");
-    toast(A.note || (bad ? `That link couldn't be used: ${bad.msg || "the video couldn't be opened."}` : "Paste a YouTube, Twitch or Kick video link, or add a video file first."), "bad");
+    toast(A.note || (bad ? `That link couldn't be used: ${bad.msg || "the video couldn't be opened."}` : "Paste a YouTube, Twitch, Kick, or Google Drive video link, or add a video file first."), "bad");
     $("#url")?.focus();
     return;
   }
@@ -5510,7 +5595,7 @@ function clipHtml(j, c) {
   const m = `/media/${j.id}/`, a = `data-j="${j.id}" data-c="${esc(c.id)}"`;
   const body = c.status === "done" ? `<img src="${m}${esc(c.cover)}?v=${c.version}" alt="" loading="lazy"><span class="veil"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8a1 1 0 0 0 1.5.86l10.2-6.4a1 1 0 0 0 0-1.72L9.5 4.74A1 1 0 0 0 8 5.6Z" fill="currentColor"/></svg></span></span>`
     : c.status === "error" ? `<span class="making" style="animation:none;color:var(--bad);background:var(--bad-soft)">Could not make this clip. Open it to try again.</span>`
-    : `<span class="making">${c.status === "rendering" ? `${esc(c.stage || "Rendering")}…${c.started_at ? ` <em data-jel="${c.started_at}" style="font-style:normal;opacity:.85">0:00</em>` : ""}` : "Waiting in parallel queue…"}</span>`;
+    : `<span class="making">${c.status === "rendering" ? `<span class="lg-proc-ring" style="width:20px;height:20px;flex:none;margin-right:6px" aria-hidden="true"></span><span>${esc(c.stage || "Rendering")}…${c.started_at ? ` <em data-jel="${c.started_at}" style="font-style:normal;opacity:.85">0:00</em>` : ""}</span>` : `<span class="lg-proc-orbit" style="width:18px;height:18px;flex:none;margin-right:6px" aria-hidden="true"></span><span>Waiting in parallel queue…</span>`}</span>`;
   const key = `c:${j.id}:${c.id}`, busyClip = c.status === "queued" || c.status === "rendering";
   return `<article class="clip ${sel().has(key) ? "picked" : ""}">
     <button class="shot" data-act="openclip" ${a} aria-label="Open clip: ${esc(c.title || c.hook)}">${body}
@@ -5710,7 +5795,17 @@ function jobHtml(j) {
         ${j.clips.some(c => c.status === "done") ? `<button class="btn sm icon ghost" data-act="dlall" data-j="${j.id}" title="Download all clips of this video" aria-label="Download all clips of this video">${ic("down")}</button>` : ""}
         <button class="btn sm icon ghost" data-act="deljob" data-j="${j.id}" title="Delete" aria-label="Delete this video and its clips">${ic("trash")}</button>
         <label class="selck" title="Select this video and its clips"><input type="checkbox" data-sel="j:${j.id}" ${sel().has("j:" + j.id) ? "checked" : ""} aria-label="Select this video"></label>`}</div></div>
-    ${busy ? `<div class="bar${indet ? " indet" : ""}"><i data-pj="${esc(j.id)}" data-pt="${pReal}" style="width:${(pReal * 100).toFixed(1)}%"></i></div><div class="busyrow"><p class="sub" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${procIcon}<span>${esc(j.stage)} · <span data-pp="${esc(j.id)}">${indet ? "Working…" : `${Math.floor(pReal * 100)}%`}</span>${j.started_at ? ` · <span data-jel="${j.started_at}">${fmt(elapsedSec)}</span> elapsed` : ""} · <b data-eta="${esc(j.id)}">${esc(etaTxt || "Measuring speed…")}</b>${j.metrics?.detail ? ` · <span>${esc(j.metrics.detail)}</span>` : ""}</span></p>${/^(starting|pending)-/.test(String(j.id)) ? "" : `<button class="btn sm ghost" data-act="canceljob" data-j="${esc(j.id)}">${ic("x")}Cancel</button>`}</div>${tech}` : ""}
+    ${busy ? (window.PullrProcessMotion ? window.PullrProcessMotion.render({
+      opId: j.id,
+      stage: j.stage,
+      status: j.status,
+      progress: pReal,
+      startedAt: j.started_at,
+      etaHtml: `<span data-jel="${j.started_at || 0}">${fmt(elapsedSec)}</span> elapsed · <b data-eta="${esc(j.id)}">${esc(etaTxt || "Measuring speed…")}</b>`,
+      detail: j.metrics?.detail || "",
+      headline: j.stage || "Processing",
+      actionHtml: /^(starting|pending)-/.test(String(j.id)) ? "" : `<button class="btn sm ghost" data-act="canceljob" data-j="${esc(j.id)}">${ic("x")}Cancel</button>`
+    }) + tech : `<div class="bar${indet ? " indet" : ""}"><i data-pj="${esc(j.id)}" data-pt="${pReal}" style="width:${(pReal * 100).toFixed(1)}%"></i></div><div class="busyrow"><p class="sub" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${procIcon}<span>${esc(j.stage)} · <span data-pp="${esc(j.id)}">${indet ? "Working…" : `${Math.floor(pReal * 100)}%`}</span>${j.started_at ? ` · <span data-jel="${j.started_at}">${fmt(elapsedSec)}</span> elapsed` : ""} · <b data-eta="${esc(j.id)}">${esc(etaTxt || "Measuring speed…")}</b>${j.metrics?.detail ? ` · <span>${esc(j.metrics.detail)}</span>` : ""}</span></p>${/^(starting|pending)-/.test(String(j.id)) ? "" : `<button class="btn sm ghost" data-act="canceljob" data-j="${esc(j.id)}">${ic("x")}Cancel</button>`}</div>${tech}`) : ""}
     ${j.status === "done" && !j.clips.length && j.kind !== "live" && /nothing clip-worthy/i.test(j.stage || "")
       ? `<div class="noclips"><span class="nc-ic">${ic("scissors")}</span><div><b>No clip-worthy moments found</b><span>The AI didn't rate any moment highly enough. Press Clip anyway and it looks again, closely, and makes clips from the best moments there are.</span></div>
           <button class="btn primary" data-act="clipanyway" data-j="${esc(j.id)}">${ic("scissors")}Clip anyway</button></div>`
@@ -6042,13 +6137,13 @@ function campStartDlg(c, e) {
     <h3>Clip from</h3><div class="st-opts">
       ${c.channel ? opt("live", rec ? `${esc(c.name)} is already being recorded` : live ? `Record ${esc(c.name)}'s live stream now` : `${esc(c.name)} isn't live right now`,
         rec ? "That recording keeps the campaign it started with. Clip a video below, or stop it and start again." : live ? `Clips are cut while the stream runs, up to ${r.live_per_hour} an hour.` : "Pick the next option to record as soon as they go live.", "", !live || rec) : ""}
-      ${c.channel && !live && !rec ? opt("wait", `Record as soon as ${esc(c.name)} goes live`, c.auto_watch ? "Auto-record is already on. It records this campaign whenever they go live." : "Turns on auto-record: PULLR checks every few minutes and starts on its own.") : ""}
+      ${c.channel && !live && !rec ? opt("wait", `Record as soon as ${esc(c.name)} goes live`, c.auto_watch ? "Auto-record is already on. It records this campaign whenever they go live." : "Turns on auto-record: KLYP STUDIO checks every few minutes and starts on its own.") : ""}
       ${opt("link", "Clip a video", "A past stream or a video from YouTube, Twitch or Kick.", `<input class="st-url" id="st_url" type="url" placeholder="Paste the video link" autocomplete="off" aria-label="Video link">`)}</div>
     <h3>What you'll get <button type="button" class="st-change" data-act="campgorules" data-key="${esc(e.key)}">Change</button></h3>
     <div class="st-sum"><span>${r.min_len}–${r.max_len} s clips</span><span>Up to ${r.max_clips} a video</span><span>Score ${r.min_score}+</span>
 <span>${pos}</span>${e.overlay_text ? `<span>“${esc(e.overlay_text)}”</span>` : ""}${e.hashtags.length ? `<span>${esc(e.hashtags.slice(0, 4).map(t => "#" + t).join(" "))}</span>` : ""}</div>
     ${r.focus ? `<p class="st-focus">Looking for: ${esc(r.focus)}</p>` : ""}
-    <h3>Then</h3><ol class="st-next"><li>PULLR listens to the stream or video and picks the moments that fit these rules.</li>
+    <h3>Then</h3><ol class="st-next"><li>KLYP STUDIO listens to the stream or video and picks the moments that fit these rules.</li>
       <li>Each clip gets a heading, captions, and this campaign's logo, text and hashtags.</li>
       <li>Clips appear on ${esc(c.name)}'s Clips page in this campaign's colour. ${c.autopost ? "Clips scoring high enough post themselves to your accounts." : "Check them, download or post them."}</li>
       ${e.id ? `<li>Submit your posted links on Content Rewards to get paid.</li>` : ""}</ol>
@@ -6080,7 +6175,7 @@ function campFlow(c, e) {
     ["money", "Pick", "A brand pays you for every 1,000 views your clips get.", one ? "Picked" : all.length ? `${all.length} picked` : "", one || all.length > 0],
     ["user", "Add to streamer", "Its logo, text and hashtags go on that streamer's clips.", one ? `For ${c.name}` : all.length ? "Added" : "", one || all.length > 0],
     ["check", "Set it up", "Add its logo and hashtags, then save.", one ? (e.ready === false ? "" : "Ready") : all.some(({y}) => y.ready !== false) ? "Ready" : "", one ? e.ready !== false : all.some(({y}) => y.ready !== false)],
-    ["scissors", "Make clips", "From a live stream or a video. PULLR picks the best moments.", tot.made ? `${tot.made} made` : "", tot.made > 0],
+    ["scissors", "Make clips", "From a live stream or a video. KLYP STUDIO picks the best moments.", tot.made ? `${tot.made} made` : "", tot.made > 0],
     ["cal", "Post", "Plan when each clip goes out on YouTube, Instagram and TikTok.", tot.posted ? `${tot.posted} posted` : tot.planned ? `${tot.planned} planned` : "", tot.posted > 0],
 ];
   const next = steps.findIndex(x => !x[4]);
@@ -6484,11 +6579,11 @@ const schLocalCopy = /^(localhost|127\.0\.0\.1|\[::1\])$|\.(local|test|localhost
 function schWhy(p) {
   const e = (p.error || "").toLowerCase(), pl = APPS_BAR[p.platform]?.[0] || "The platform";
   if (/token|oauth|expired|unauthori|permission|401|403|reconnect|session/.test(e))
-    return [`${pl} needs you to sign in again`, `PULLR lost access to ${p.account_name}. This happens when the password changes or the access runs out. Reconnect the account, then retry.`, "reconnect"];
+    return [`${pl} needs you to sign in again`, `KLYP STUDIO lost access to ${p.account_name}. This happens when the password changes or the access runs out. Reconnect the account, then retry.`, "reconnect"];
   if (/uploadlimitexceeded|daily upload limit/.test(e))
     return ["YouTube's daily upload limit was reached", "YouTube only lets a channel upload so many videos a day. It will try again tomorrow morning on its own, or move it to another day.", "move"];
   if (/2207076|media upload has failed|rejected the video|2207026|2207/.test(e))
-    return schLocalCopy ? ["Instagram couldn't download the video", "Instagram fetches the video from a web address. This copy of PULLR runs on your own computer, which Instagram can't reach. On a server with a public https address this works. Retry to try sending the file directly instead.", "retry"]
+    return schLocalCopy ? ["Instagram couldn't download the video", "Instagram fetches the video from a web address. This copy of KLYP STUDIO runs on your own computer, which Instagram can't reach. On a server with a public https address this works. Retry to try sending the file directly instead.", "retry"]
       : ["Instagram couldn't take this video", "Usually a short problem on Instagram's side. Retry in a minute. If it fails again, open the clip and make it again.", "retry"];
   if (/too long/.test(e)) return [`${pl} was slow to process the video`, `${pl} didn't finish in time. Retrying almost always works.`, "retry"];
   if (/quota|rate|429|too many/.test(e)) return [`${pl} asked us to slow down`, "Too many uploads in a short time. Move this post an hour later, or retry in a few minutes.", "move"];
@@ -6598,7 +6693,7 @@ document.addEventListener("drop", e => {
 });
 
 /* ============================================================ AI usage */
-// ---- the AI page: the service, model and key (for whoever runs PULLR), then what the AI has been used for
+// ---- the AI page: the service, model and key (for whoever runs KLYP STUDIO), then what the AI has been used for
 // Three steps: pick the service, paste the key, pick a model. As soon as a key is pasted (or one is already saved),
 // the service is asked which text models that key can use, and the person picks from that list. Typing a model id is
 // only offered when the service gives no list (a custom or local service) or for a model the list doesn't show.
@@ -6810,7 +6905,7 @@ const TplStudio = {
     this.targetClip = targetClip;
     this.stop();
     try {
-      const data = await api("/api/templates");
+      const data = await api("/api/caption-templates");
       this.tplMap = data.templates || {};
       const LEGACY_KEYS = new Set([
         "bold_viral", "bounce", "hype", "clean", "hormozi", "highlight_keywords", "punchy_pop",
@@ -7624,7 +7719,7 @@ function tplCtl() {
         ${range("cam_style.r", "Rounded corners", 0, 50, E.look.cam_style.r, v => Number(v) >= 50 ? "Round" : Number(v) ? v + "%" : "None")}
         ${range("cam_style.bw", "Border", 0, 24, E.look.cam_style.bw, v => v ? v + " px" : "None")}
         ${E.look.cam_style.bw ? colors("cam_style.bc", "Border colour") : ""}`
-        : `<p class="tpe-note">Put the streamer's camera in the clip. PULLR finds it in their stream by itself.</p><button type="button" class="btn" data-act="tplcam" data-k="top">${ic("plus")}Add streamer cam</button>`}
+        : `<p class="tpe-note">Put the streamer's camera in the clip. KLYP STUDIO finds it in their stream by itself.</p><button type="button" class="btn" data-act="tplcam" data-k="top">${ic("plus")}Add streamer cam</button>`}
         ${m ? `<p class="tpe-note tpe-gap">Where's the cam in the stream?</p>
         <div class="seg"><button type="button" data-act="tplcsrc" data-k="ai" aria-pressed="${!E.look.cam_src}">AI picks it</button><button type="button" data-act="tplcsrc" data-k="draw" aria-pressed="${!!E.look.cam_src}">Draw it</button></div>
         ${E.look.cam_src ? srcPic("cam", E.look.cam_src, "Cam") : aiPic()}` : ""}</div>
@@ -7665,7 +7760,7 @@ function camCard(c) {
   const box = b ? `<div class="camf-box" style="left:${pct(b.x)}%;top:${pct(b.y)}%;width:${pct(b.w)}%;height:${pct(b.h)}%"><b>Cam</b>${RS}</div>` : "";
   return `<input type="hidden" data-k="cam" data-json="1" value="${esc(JSON.stringify(b || null))}">
     <div class="camf"><div class="camf-pic"><img src="/api/creators/${encodeURIComponent(c.id)}/cam-frame.jpg?v=${S.camV || 0}" alt="" onerror="this.closest('.camf').classList.add('none')"><span class="camf-empty">${ic("video")}Clip a video or a live stream of ${esc(c.name)} first</span>${box}</div>
-      <div class="camf-side"><p class="tpe-note">${b ? `${c.cam_auto ? "Found by PULLR. " : ""}Drag the box onto their camera, pull its corner to fit it.` : c.cam_none ? "No separate camera was found in their stream." : "Found by itself on the first clip made with a style that has a streamer cam."}</p>
+      <div class="camf-side"><p class="tpe-note">${b ? `${c.cam_auto ? "Found by KLYP STUDIO. " : ""}Drag the box onto their camera, pull its corner to fit it.` : c.cam_none ? "No separate camera was found in their stream." : "Found by itself on the first clip made with a style that has a streamer cam."}</p>
         <div class="tpe-cam"><button type="button" class="btn sm" data-act="camfind">${ic("search")}${b ? "Find it again" : "Find it now"}</button>
         ${b ? `<button type="button" class="btn sm ghost" data-act="camnone">No cam</button>` : `<button type="button" class="btn sm ghost" data-act="camset">Set it by hand</button>`}</div></div></div>`;
 }
@@ -7848,7 +7943,7 @@ document.addEventListener("change", async e => {
 // With sign-in off there is no profile or password to manage. The AI section is for whoever runs the server.
 // The AI service, model and key are set on the AI page itself (next to what the AI has been used for), not here.
 const setTabs = () => [
-  ["appearance", "General & Appearance", "sun", "Theme, motion preferences, and PULLR studio info"],
+  ["appearance", "General & Appearance", "sun", "Theme, motion preferences, and KLYP STUDIO studio info"],
   ...(S.status.user?.is_admin ? [["ai", "AI Models & Keys", "bolt", "Gemini vault, model tiers & fallback routing"]] : []),
   ["captions", "Captions & Profiles", "pencil", "Creator attribution profiles and custom instructions"],
   ["perf", "Rendering & Performance", "bolt", "GPU acceleration, modes & live hardware stats"],
@@ -7977,27 +8072,56 @@ async function drawSettings(bodyOnly, perfRefresh) {
       return;
     }
     if (tab === "transcribe") {
-      const cfg = await api("/api/transcription/settings");
-      body.innerHTML = `<section class="set-sec"><h2>Transcription Engine & Accuracy</h2>
-        <p class="help">Choose your speech transcription engine and configure VAD (Voice Activity Detection), beam search, and custom vocabulary dictionary.</p>
-        <div class="fields" style="max-width:640px;margin-top:14px">
-          <label class="f">Engine
+      const inv = await api("/api/transcription/models").catch(() => null);
+      const cfg = inv?.settings || await api("/api/transcription/settings");
+      const acc = cfg.accuracy_mode || "accuracy_first";
+      const scp = cfg.script_pref || (cfg.romanize_any === false ? "original" : "roman");
+      const modRows = (inv?.models || []).map(m => `<div class="row" style="justify-content:space-between;padding:6px 8px;border-bottom:1px solid var(--line);font-size:12px">
+        <span><b>${esc(m.id)}</b>${m.active ? ` <span class="pill brand">Active</span>` : ""} · <span class="sub">${esc(m.recommended_device)} (${esc(m.compute_type)})</span></span>
+        <span class="${m.installed ? "pill ok" : "pill"}" style="font-size:11px">${m.installed ? `Installed (${m.size_mb} MB)` : "Not installed"}</span>
+      </div>`).join("");
+      body.innerHTML = `<section class="set-sec"><h2>AI Speech &amp; Caption Accuracy</h2>
+        <p class="help">Local-only open-weight Whisper transcription. Zero paid speech API required. Default Accuracy First selects the strongest installed GPU model.</p>
+        ${inv ? `<div class="card" style="padding:12px;margin-top:10px;background:var(--surface-2);font-size:12px">
+          <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <b>Hardware: ${esc(inv.gpu_name || "CPU Mode")} · ${esc(inv.cuda_reason || "")}</b>
+          </div>
+          ${modRows}
+        </div>` : ""}
+        <div class="fields" style="max-width:740px;margin-top:14px">
+          <label class="f span">Accuracy priority
+            <select id="cfg_acc_mode">
+              <option value="accuracy_first" ${acc === "accuracy_first" ? "selected" : ""}>Accuracy First (Default · large-v3 when fits VRAM)</option>
+              <option value="balanced" ${acc === "balanced" ? "selected" : ""}>Balanced (large-v3-turbo + large-v3 Pass-2 fallback)</option>
+              <option value="faster" ${acc === "faster" ? "selected" : ""}>Faster Processing (large-v3-turbo / small)</option>
+            </select>
+          </label>
+          <label class="f span">Engine
             <select id="cfg_engine">
               <option value="whisper" ${cfg.engine === "whisper" ? "selected" : ""}>Faster-Whisper (Highest accuracy + multi-language + VAD)</option>
               <option value="parakeet" ${cfg.engine === "parakeet" ? "selected" : ""}>Sherpa-ONNX Parakeet (Ultra-fast English CPU transducer)</option>
             </select>
           </label>
-          <label class="f">Model size (active: <b>${esc(cfg.effective_model_size || cfg.model_size || "auto")}</b>)
-            <select id="cfg_model_size">
-              <option value="auto" ${(!cfg.model_size || cfg.model_size === "auto") ? "selected" : ""}>Auto-Best (Use highest-accuracy GPU/CPU model installed)</option>
-              <option value="tiny" ${cfg.model_size === "tiny" ? "selected" : ""}>tiny (~75MB, fastest, lower accuracy)</option>
-              <option value="base" ${cfg.model_size === "base" ? "selected" : ""}>base (~145MB, lightweight balance)</option>
-              <option value="small" ${cfg.model_size === "small" ? "selected" : ""}>small (~480MB, superior accuracy)</option>
-              <option value="medium" ${cfg.model_size === "medium" ? "selected" : ""}>medium (~1.5GB, high precision)</option>
-              <option value="large-v3" ${cfg.model_size === "large-v3" ? "selected" : ""}>large-v3 (~3GB, state-of-the-art multilingual)</option>
-            </select>
-          </label>
-          <div class="two">
+          <div class="two span">
+            <label class="f">Model override (active: <b>${esc(cfg.effective_model_size || cfg.model_size || "auto")}</b>)
+              <select id="cfg_model_size">
+                <option value="auto" ${(!cfg.model_size || cfg.model_size === "auto") ? "selected" : ""}>Auto (Follow Accuracy Priority)</option>
+                <option value="large-v3" ${cfg.model_size === "large-v3" ? "selected" : ""}>large-v3 (~3GB, highest accuracy)</option>
+                <option value="large-v3-turbo" ${cfg.model_size === "large-v3-turbo" ? "selected" : ""}>large-v3-turbo (~1.6GB, fast multilingual)</option>
+                <option value="medium" ${cfg.model_size === "medium" ? "selected" : ""}>medium (~1.5GB)</option>
+                <option value="small" ${cfg.model_size === "small" ? "selected" : ""}>small (~480MB)</option>
+                <option value="base" ${cfg.model_size === "base" ? "selected" : ""}>base (~145MB)</option>
+              </select>
+            </label>
+            <label class="f">Script display preference
+              <select id="cfg_script_pref">
+                <option value="roman" ${scp === "roman" ? "selected" : ""}>Roman English / Hinglish (word-for-word, no translation)</option>
+                <option value="original" ${scp === "original" ? "selected" : ""}>Original Recognized Script (Devanagari/Latin preserved)</option>
+                <option value="devanagari" ${scp === "devanagari" ? "selected" : ""}>Devanagari Hindi / Marathi</option>
+              </select>
+            </label>
+          </div>
+          <div class="two span">
             <label class="f">Beam size<input id="cfg_beam_size" type="number" min="1" max="10" value="${cfg.beam_size || 5}"></label>
             <label class="f">Compute type
               <select id="cfg_compute_type">
@@ -8013,43 +8137,180 @@ async function drawSettings(bodyOnly, perfRefresh) {
             <span>Voice Activity Detection (VAD) Filtering<small>Sensitive Silero VAD suppresses silence hallucinations without clipping soft or fast words.</small></span>
           </label>
           <label class="sw span">
+            <input type="checkbox" id="cfg_two_pass" ${cfg.two_pass_verify !== false ? "checked" : ""}>
+            <span>Two-Pass Low-Confidence Verification<small>Re-checks ambiguous or borderline language windows without rewriting spoken words.</small></span>
+          </label>
+          <label class="sw span">
             <input type="checkbox" id="cfg_roman_any" ${cfg.romanize_any !== false ? "checked" : ""}>
             <span>Exact Word-by-Word Roman English Output (Any Language)<small>Automatically converts Hindi, Marathi, Punjabi, Gujarati, Tamil, Bengali, Arabic, Japanese, Korean &amp; more into readable English alphabets word-for-word without translating meaning.</small></span>
           </label>
-          <label class="f span">Custom Vocabulary & Proper Nouns
+          <label class="f span">Custom Vocabulary &amp; Proper Nouns
             <textarea id="cfg_vocab" rows="3" placeholder="Creator names, technical terms, brands separated by commas">${esc((cfg.custom_vocabulary || []).join(", "))}</textarea>
-            <small class="sub">Injected into Whisper decoding beam search to recognize tricky creator names and slang.</small>
+            <small class="sub">Injected into Whisper decoding beam search without changing spoken word timing.</small>
           </label>
         </div>
-        <div class="row" style="margin-top:20px">
+        <div class="row" style="margin-top:16px;gap:10px;flex-wrap:wrap">
           <button class="btn primary" data-act="savetranscfg">${ic("check")}Save Transcription Settings</button>
+          <button class="btn" data-act="testtranspipeline">${ic("play")}Run Live Sample Test</button>
         </div>
+        <div id="transTestOut" style="margin-top:10px"></div>
       </section>`;
     }
     if (tab === "appearance") {
       const noDecor = document.documentElement.classList.contains("no-decor");
+      const curAcc = window.PullrTheme ? window.PullrTheme.getAccent() : "";
+      const effAcc = window.PullrTheme ? window.PullrTheme.effectiveAccentHex() : "#b7ff3c";
+      const curBg = window.PullrTheme ? window.PullrTheme.getBg(S.theme) : "";
+      const effBg = window.PullrTheme ? window.PullrTheme.effectiveBgHex(S.theme) : (S.theme === "light" ? "#eef2f7" : "#000000");
+      const presets = [
+        ["", "Default Green", "#b7ff3c"],
+        ["#3b9eff", "Electric Blue", "#3b9eff"],
+        ["#8b5cf6", "Royal Violet", "#8b5cf6"],
+        ["#ec4899", "Hot Magenta", "#ec4899"],
+        ["#ff5733", "Sunset Coral", "#ff5733"],
+        ["#f59e0b", "Amber Gold", "#f59e0b"],
+        ["#10b981", "Emerald Mint", "#10b981"],
+        ["#06b6d4", "Arctic Cyan", "#06b6d4"],
+      ];
+      const bgPresets = S.theme === "light" ? [
+        ["", "Frosted Pearl (Default)", "#eef2f7"],
+        ["#ffffff", "Pure White", "#ffffff"],
+        ["#f8f5ef", "Warm Ivory", "#f8f5ef"],
+        ["#eaf2ff", "Soft Sky", "#eaf2ff"],
+        ["#ebf7f1", "Mint Mist", "#ebf7f1"],
+        ["#f3effc", "Soft Lavender", "#f3effc"],
+      ] : [
+        ["", "Z Black (Default)", "#000000"],
+        ["#07090e", "Obsidian", "#07090e"],
+        ["#060b18", "Midnight Navy", "#060b18"],
+        ["#04120d", "Deep Emerald", "#04120d"],
+        ["#120618", "Deep Plum", "#120618"],
+        ["#141418", "Graphite", "#141418"],
+      ];
       body.innerHTML = `<section class="set-sec">
         <h2>General &amp; Appearance</h2>
-        <p class="help">Customize PULLR's Apple-inspired Dark and Light interfaces, Liquid Glass translucency, motion behavior, and studio workspace preferences.</p>
+        <p class="help">Customize KLYP STUDIO's Apple-inspired Dark and Light interfaces, main button &amp; accent colors, Liquid Glass translucency, and motion behavior.</p>
         <div class="card" style="padding:16px;margin-top:14px">
           <b>Color Theme</b>
-          <p class="sub" style="margin:4px 0 12px">Dark Mode pairs pure black and elevated charcoal surfaces with Liquid Glass translucency and Action Blue accents. Light Mode pairs crisp white and parchment surfaces with Liquid Glass depth.</p>
+          <p class="sub" style="margin:4px 0 12px">Dark Mode pairs deep obsidian and graphite surfaces with Liquid Glass depth. Light Mode pairs frosted white surfaces with clean contrast.</p>
           <div class="row" style="gap:10px;flex-wrap:wrap">
             <button type="button" class="btn ${S.theme === "dark" ? "primary" : ""}" data-act="settheme" data-t="dark">${ic("moon")}Apple Dark</button>
             <button type="button" class="btn ${S.theme === "light" ? "primary" : ""}" data-act="settheme" data-t="light">${ic("sun")}Studio Light</button>
           </div>
         </div>
+        <div class="card" id="accentWheelCard" style="padding:16px;margin-top:12px">
+          <div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <div>
+              <b>Main Button &amp; Accent Color</b>
+              <p class="sub" style="margin:2px 0 0">Drag around the color wheel or pick a preset to customize primary buttons, active tabs, highlights, and progress bars across KLYP STUDIO.</p>
+            </div>
+            <button type="button" class="btn sm ghost" data-act="resetaccent"${curAcc ? "" : " disabled"}>Reset to Default Green</button>
+          </div>
+          <div class="lg-cwheel-wrap" id="accentWheelMount">
+            <div class="lg-cwheel-stage" aria-label="Interactive Color Wheel">
+              <canvas class="lg-cwheel-canvas" aria-label="Pick primary button hue and saturation"></canvas>
+              <span class="lg-cwheel-puck" aria-hidden="true"></span>
+            </div>
+            <div class="lg-cwheel-controls">
+              <div>
+                <div class="sub" style="font-size:12px;margin-bottom:6px">Brightness</div>
+                <input type="range" data-cw-light min="22" max="82" value="56" style="width:100%" aria-label="Accent brightness">
+              </div>
+              <div>
+                <div class="sub" style="font-size:12px;margin-bottom:6px">Quick Presets</div>
+                <div class="lg-swatch-row">
+                  ${presets.map(([val, lbl, vis]) => `<button type="button" class="lg-swatch ${(val === "" && !curAcc) || (val && curAcc === val) ? "on" : ""}" style="background:${vis}" data-act="setaccent" data-c="${esc(val)}" title="${esc(lbl)}" aria-label="${esc(lbl)}"></button>`).join("")}
+                </div>
+              </div>
+              <div class="lg-cwheel-inputs">
+                <input type="color" class="lg-cwheel-native" data-cw-native value="${esc(effAcc)}" aria-label="System color picker">
+                <input type="text" class="lg-cwheel-hex" data-cw-hex value="${esc(effAcc.toUpperCase())}" maxlength="7" spellcheck="false" aria-label="Hex color code">
+              </div>
+              <div class="lg-cwheel-preview">
+                <button type="button" class="btn sm primary" onclick="return false">${ic("scissors")}Make clips</button>
+                <button type="button" class="btn sm" onclick="return false">Secondary</button>
+                <span class="pill brand">Active Accent</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card" id="bgWheelCard" style="padding:16px;margin-top:12px">
+          <div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <div>
+              <b>Background Color (${S.theme === "light" ? "Light Mode" : "Dark Mode"})</b>
+              <p class="sub" style="margin:2px 0 0">Customize the ${S.theme === "light" ? "Light Mode" : "Dark Mode (default Z Black #000000)"} background independently from the color wheel.</p>
+            </div>
+            <button type="button" class="btn sm ghost" data-act="resetbg"${curBg ? "" : " disabled"}>${S.theme === "light" ? "Reset to Default" : "Reset to Z Black"}</button>
+          </div>
+          <div class="lg-cwheel-wrap" id="bgWheelMount">
+            <div class="lg-cwheel-stage" aria-label="Interactive Background Color Wheel">
+              <canvas class="lg-cwheel-canvas" aria-label="Pick background hue and saturation"></canvas>
+              <span class="lg-cwheel-puck" aria-hidden="true"></span>
+            </div>
+            <div class="lg-cwheel-controls">
+              <div>
+                <div class="sub" style="font-size:12px;margin-bottom:6px">Brightness</div>
+                <input type="range" data-cw-light min="0" max="100" value="${S.theme === "light" ? "95" : "0"}" style="width:100%" aria-label="Background brightness">
+              </div>
+              <div>
+                <div class="sub" style="font-size:12px;margin-bottom:6px">${S.theme === "light" ? "Light Mode Presets" : "Dark Mode Presets"}</div>
+                <div class="lg-swatch-row">
+                  ${bgPresets.map(([val, lbl, vis]) => `<button type="button" class="lg-swatch ${(val === "" && !curBg) || (val && curBg === val) ? "on" : ""}" style="background:${vis};border:1px solid var(--line-2)" data-act="setbg" data-c="${esc(val)}" title="${esc(lbl)}" aria-label="${esc(lbl)}"></button>`).join("")}
+                </div>
+              </div>
+              <div class="lg-cwheel-inputs">
+                <input type="color" class="lg-cwheel-native" data-cw-native value="${esc(effBg)}" aria-label="Background system color picker">
+                <input type="text" class="lg-cwheel-hex" data-cw-hex value="${esc(effBg.toUpperCase())}" maxlength="7" spellcheck="false" aria-label="Background hex color code">
+              </div>
+            </div>
+          </div>
+        </div>
         <div class="card" style="padding:16px;margin-top:12px">
+          <b>Liquid Glass &amp; Motion Intensity</b>
+          <p class="sub" style="margin:4px 0 12px">Control spring responsiveness, ambient translucent glass bubbles, and motion effects across KLYP STUDIO. Ambient particles automatically pause during heavy rendering on GPU/CPU.</p>
+          <div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:12px">
+            ${(() => {
+              const mp = window.PullrMotion ? window.PullrMotion.getPref() : "full";
+              return `
+                <button type="button" class="btn ${mp === "full" ? "primary" : ""}" data-act="setmotion" data-m="full">Full Motion (Default)</button>
+                <button type="button" class="btn ${mp === "subtle" ? "primary" : ""}" data-act="setmotion" data-m="subtle">Subtle Motion</button>
+                <button type="button" class="btn ${mp === "reduced" ? "primary" : ""}" data-act="setmotion" data-m="reduced">Reduced Motion</button>
+              `;
+            })()}
+          </div>
           <label class="sw">
             <input type="checkbox" id="cfg_nodecor" data-act="toggledecor" ${noDecor ? "checked" : ""}>
-            <span>Reduce decorative animations &amp; ambient effects<small>Disables ambient lighting and motion transitions across the studio for zero distraction or reduced-motion accessibility.</small></span>
+            <span>Disable all decorative ambient bubbles &amp; glow<small>Turns off ambient bubbles everywhere regardless of system motion settings.</small></span>
           </label>
         </div>
         <div class="card" style="padding:16px;margin-top:12px">
-          <b>About PULLR</b>
+          <b>About KLYP STUDIO</b>
           <p class="sub" style="margin:4px 0 0">Independent AI Video Clipping &amp; Captioning Studio · Local-first media &amp; transcript processing · Release ${esc(S.status.release || "2026-11-30")}</p>
         </div>
       </section>`;
+      if (window.PullrTheme) {
+        const mount = $("#accentWheelMount");
+        const rstBtn = $('[data-act="resetaccent"]');
+        window._accentWheel = window.PullrTheme.mountColorWheel(mount, {
+          onChange(hex) {
+            if (rstBtn) rstBtn.disabled = false;
+            $$("#accentWheelMount .lg-swatch").forEach(sw => sw.classList.toggle("on", sw.dataset.c === hex));
+          },
+        });
+        const bgMount = $("#bgWheelMount");
+        const bgRstBtn = $('[data-act="resetbg"]');
+        window._bgWheel = window.PullrTheme.mountColorWheel(bgMount, {
+          initialHex: effBg,
+          allowDark: true,
+          onPick(hex) {
+            window.PullrTheme.setBg(hex, S.theme);
+          },
+          onChange(hex) {
+            if (bgRstBtn) bgRstBtn.disabled = false;
+            $$("#bgWheelMount .lg-swatch").forEach(sw => sw.classList.toggle("on", sw.dataset.c === hex));
+          },
+        });
+      }
       return;
     }
     if (tab === "captions") {
@@ -8362,7 +8623,7 @@ async function drawSettings(bodyOnly, perfRefresh) {
 
       body.innerHTML = `<section class="set-sec">
         <h2>Speech models</h2>
-        <p class="help">PULLR runs state-of-the-art AI speech models entirely on this computer. Dedicated engines power English (Sherpa-ONNX Parakeet TDT) and Arabic (FastConformer), while Auto-detect, Hindi, Hinglish, and Marathi share an optimized Faster-Whisper base model (141.0 MB) with zero redundant storage. Total speech storage: <b>${totalMb} MB</b> across all installed engines.</p>
+        <p class="help">KLYP STUDIO runs state-of-the-art AI speech models entirely on this computer. Dedicated engines power English (Sherpa-ONNX Parakeet TDT) and Arabic (FastConformer), while Auto-detect, Hindi, Hinglish, and Marathi share an optimized Faster-Whisper base model (141.0 MB) with zero redundant storage. Total speech storage: <b>${totalMb} MB</b> across all installed engines.</p>
         <div class="speech-list">${r.models.map(m => {
           const roleLabel = m.lang === "auto" ? "Multilingual Audio Encoder & Language Identification Router"
             : m.lang === "hi" ? "Devanagari Hindi Speech Recognition"
@@ -8382,7 +8643,7 @@ async function drawSettings(bodyOnly, perfRefresh) {
               </div>
               <span class="sub" style="color:var(--brand-ink);margin-top:2px">${esc(roleLabel)}</span>
               <span class="sub">${sharedSub}</span>
-              ${m.state === "downloading" ? `<div class="bar" style="margin-top:6px"><i style="width:${m.percent}%"></i></div>` : ""}
+              ${m.state === "downloading" ? (window.PullrProcessMotion ? window.PullrProcessMotion.render({ opId: "speech_" + m.lang, kind: "model_dl", label: "Downloading Model", headline: m.label || langName(m.lang), progress: Math.max(0.02, (m.percent || 0) / 100), detail: m.size_display || "", status: "running" }) : `<div class="bar" style="margin-top:6px"><i style="width:${m.percent}%"></i></div>`) : ""}
               ${m.error ? `<span class="sub" style="color:var(--bad);margin-top:4px">${esc(m.error)}</span>` : ""}
             </div>
             <div class="row" style="gap:8px;align-items:center">
@@ -8436,27 +8697,124 @@ async function drawSettings(bodyOnly, perfRefresh) {
           <button class="btn danger" data-act="delaccount">${ic("trash")}Delete my account</button></section>`;
     }
     if (tab === "storage") {
-      const s = S.stor = await api("/api/storage");
+      const s = S.stor = await api("/api/storage/dashboard").catch(() => api("/api/storage"));
       const usedPct = s.total_gb ? Math.min(100, Math.max(1, 100 * (s.total_gb - s.free_gb) / s.total_gb)) : 0;
       const gb = n => `${Number(n).toLocaleString(undefined, {maximumFractionDigits: 1})} GB`;
-      body.innerHTML = `<section class="set-sec"><h2>Storage</h2><p class="help">Everything PULLR keeps is in one folder: your videos, clips, recordings, creators and settings. You can open it, back it up, or move it to a drive with more room.</p>
-          ${s.full ? `<div class="note" style="margin:0 0 14px">${ic("warn")}<span><b>This drive is almost full, so PULLR can't take new videos.</b> ${gb(s.free_gb)} free on ${esc(s.drive)}; it needs at least ${gb(s.min_free_gb)}. Free up space, or move the folder to another drive below.</span></div>` : ""}
-          ${s.pending ? `<div class="note" style="margin:0 0 14px">${ic("clock")}<span><b>The folder changes to ${esc(s.pending)} the next time PULLR starts.</b> Close PULLR and start it again. <button class="btn sm ghost" data-act="storcancel">Undo</button></span></div>` : ""}
+      const br = s.breakdown || {};
+      const ret = s.retention || { policy: "never", anchor: "imported", custom_value: 14, custom_unit: "days", warning_window: "3d", paused: false, enabled: false };
+      const allSrcs = s.sources || [];
+      const hist = s.history || [];
+      body.innerHTML = `<section class="set-sec"><h2>Storage Management</h2><p class="help">Manage KLYP STUDIO disk usage, original source videos, and automatic retention rules. Original deletion preserves generated clips, transcripts, and word alignment.</p>
+          ${s.full ? `<div class="note" style="margin:0 0 14px">${ic("warn")}<span><b>This drive is almost full, so KLYP STUDIO can't take new videos.</b> ${gb(s.free_gb)} free on ${esc(s.drive)}; it needs at least ${gb(s.min_free_gb)}. Free up space, or move the folder to another drive below.</span></div>` : ""}
+          ${s.pending ? `<div class="note" style="margin:0 0 14px">${ic("clock")}<span><b>The folder changes to ${esc(s.pending)} the next time KLYP STUDIO starts.</b> Close KLYP STUDIO and start it again. <button class="btn sm ghost" data-act="storcancel">Undo</button></span></div>` : ""}
           <div class="stor-path"><code>${esc(s.path)}</code>${s.local ? `<button class="btn" data-act="storopen">${ic("folder")}Open folder</button>` : ""}</div>
           <div class="stor-bar ${s.full ? "low" : ""}" role="img" aria-label="${Math.round(usedPct)}% of the drive is used"><i style="width:${usedPct}%"></i></div>
-          <div class="stor-nums"><span>PULLR uses <b>${gb(s.used_gb)}</b></span><span><b>${gb(s.free_gb)}</b> free of ${gb(s.total_gb)} on ${esc(s.drive)}</span></div>
-          ${s.fixed ? `<p class="sub" style="margin-top:16px">This folder is set with PEAKCUT_DATA in the .env file. Change it there, or remove that line to choose it here.</p>`
-            : S.storOpen ? `<div class="stor-change"><label class="f">New folder<span class="with"><input id="stor_new" placeholder="For example D:\\PULLR" spellcheck="false" value="${esc(S.storNew || "")}">${s.local ? `<button class="btn" type="button" data-act="storpick">Browse</button>` : ""}</span></label>
+          <div class="stor-nums"><span>KLYP STUDIO uses <b>${gb(s.used_gb)}</b></span><span><b>${gb(s.free_gb)}</b> free of ${gb(s.total_gb)} on ${esc(s.drive)}</span></div>
+          <div class="row" style="margin-top:12px;gap:10px;flex-wrap:wrap">
+            <span class="pill">Originals: <b>${fmtSize(br.original_sources_bytes || 0)}</b></span>
+            <span class="pill">Clips: <b>${fmtSize(br.generated_clips_bytes || 0)}</b></span>
+            <span class="pill">Exports: <b>${fmtSize(br.exports_bytes || 0)}</b></span>
+            <span class="pill">Temp: <b>${fmtSize(br.temp_bytes || 0)}</b></span>
+            <span class="pill brand">Reclaimable: <b>${fmtSize(br.reclaimable_total_bytes || 0)}</b></span>
+          </div>
+          ${s.fixed ? `<p class="sub" style="margin-top:16px">This folder is set with KLYP_DATA in the .env file. Change it there, or remove that line to choose it here.</p>`
+            : S.storOpen ? `<div class="stor-change"><label class="f">New folder<span class="with"><input id="stor_new" placeholder="For example D:\\KLYP STUDIO" spellcheck="false" value="${esc(S.storNew || "")}">${s.local ? `<button class="btn" type="button" data-act="storpick">Browse</button>` : ""}</span></label>
                 <label class="ck"><input type="checkbox" id="stor_move" checked>Move everything that is in the current folder there too</label>
-                <p class="sub">The change happens the next time PULLR starts, so nothing is moved while a video is being made.</p>
+                <p class="sub">The change happens the next time KLYP STUDIO starts, so nothing is moved while a video is being made.</p>
                 <div class="row"><button class="btn primary" data-act="storsave">Use this folder</button><button class="btn ghost" data-act="storchange">Cancel</button></div></div>`
-            : `<div class="row" style="margin-top:16px;gap:10px;flex-wrap:wrap"><button class="btn" data-act="storchange">Change folder</button><button class="btn" data-act="storclean">${ic("trash")}Clean temp & cache${s.reclaimable_mb ? ` (${s.reclaimable_mb} MB)` : ""}</button></div>`}</section>`;
+            : `<div class="row" style="margin-top:14px;gap:10px;flex-wrap:wrap"><button class="btn" data-act="storchange">Change folder</button><button class="btn" data-act="storclean">${ic("trash")}Clean temp &amp; cache${s.reclaimable_mb ? ` (${s.reclaimable_mb} MB)` : ""}</button></div>`}</section>
+
+        <section class="set-sec"><h2>Automatic Source Retention</h2>
+          <p class="help">Automatically delete only old local original source videos after a retention window. Generated clips, exports, and transcripts remain safe.</p>
+          <div class="fields" style="max-width:680px;margin-top:12px">
+            <div class="two">
+              <label class="f">Retention policy
+                <select id="ret_policy">
+                  <option value="never" ${ret.policy === "never" ? "selected" : ""}>Never Automatically Delete (Default)</option>
+                  <option value="1_week" ${ret.policy === "1_week" ? "selected" : ""}>1 Week</option>
+                  <option value="1_month" ${ret.policy === "1_month" ? "selected" : ""}>1 Calendar Month</option>
+                  <option value="2_months" ${ret.policy === "2_months" ? "selected" : ""}>2 Calendar Months</option>
+                  <option value="3_months" ${ret.policy === "3_months" ? "selected" : ""}>3 Calendar Months</option>
+                  <option value="custom" ${ret.policy === "custom" ? "selected" : ""}>Custom Duration</option>
+                </select>
+              </label>
+              <label class="f">Calculate age from
+                <select id="ret_anchor">
+                  <option value="imported" ${ret.anchor === "imported" ? "selected" : ""}>Import Date</option>
+                  <option value="last_used" ${ret.anchor === "last_used" ? "selected" : ""}>Last User Access</option>
+                </select>
+              </label>
+            </div>
+            <div class="two">
+              <label class="f">Custom duration (${esc(ret.custom_unit || "days")})
+                <div class="row" style="gap:6px">
+                  <input id="ret_cval" type="number" min="1" max="3650" value="${ret.custom_value || 14}" style="width:90px">
+                  <select id="ret_cunit">
+                    <option value="days" ${ret.custom_unit === "days" ? "selected" : ""}>Days</option>
+                    <option value="weeks" ${ret.custom_unit === "weeks" ? "selected" : ""}>Weeks</option>
+                    <option value="months" ${ret.custom_unit === "months" ? "selected" : ""}>Months</option>
+                  </select>
+                </div>
+              </label>
+              <label class="f">Warning notification
+                <select id="ret_warn">
+                  <option value="24h" ${ret.warning_window === "24h" ? "selected" : ""}>24 hours before deletion</option>
+                  <option value="3d" ${ret.warning_window === "3d" ? "selected" : ""}>3 days before deletion</option>
+                  <option value="7d" ${ret.warning_window === "7d" ? "selected" : ""}>7 days before deletion</option>
+                  <option value="none" ${ret.warning_window === "none" ? "selected" : ""}>No warning</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap">
+            <button class="btn primary" data-act="retsave">${ic("check")}Save Retention Policy</button>
+            <button class="btn" data-act="retpause">${ret.paused ? ic("play") + "Resume Auto-Cleanup" : ic("pause") + "Pause Auto-Cleanup"}</button>
+            <button class="btn" data-act="retrunnow">${ic("trash")}Run Cleanup Manually</button>
+          </div>
+        </section>
+
+        <section class="set-sec">
+          <div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <div><h2 style="margin:0">Source Originals &amp; Scheduled Deletions (${allSrcs.length})</h2>
+              <p class="sub" style="margin:2px 0 0">Select sources to delete only original binaries (clips stay safe) or mark Keep Forever.</p></div>
+            <button class="btn sm danger" data-act="storbulkdel">${ic("trash")}Delete Selected Originals</button>
+          </div>
+          <div style="display:grid;gap:6px;margin-top:10px;max-height:300px;overflow:auto">
+            ${allSrcs.length ? allSrcs.map(src => {
+              const ri = src.retention || {};
+              const delTxt = ri.delete_at ? `Deletes ${new Date(ri.delete_at * 1000).toLocaleDateString()}` : (ri.reason || "Protected");
+              return `<div class="row" style="justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:var(--surface-2);font-size:12px">
+                <div class="row" style="gap:8px;align-items:center;min-width:0;flex:1">
+                  <input type="checkbox" data-storsel="${esc(src.id)}" ${src.file_ready ? "" : "disabled"}>
+                  <div style="min-width:0;flex:1">
+                    <b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(src.title || src.url)}</b>
+                    <span class="sub">${src.file_size_bytes ? fmtSize(src.file_size_bytes) + " · " : ""}${src.clip_count || 0} clips · ${esc(delTxt)}</span>
+                  </div>
+                </div>
+                <div class="row" style="gap:6px;flex:none">
+                  <button class="btn sm ${src.keep_forever ? "primary" : "ghost"}" data-act="srckeep" data-id="${esc(src.id)}" data-val="${src.keep_forever ? "0" : "1"}">${src.keep_forever ? "Protected" : "Keep Forever"}</button>
+                  <button class="btn sm ghost" data-act="srcresetret" data-id="${esc(src.id)}" title="Reset Retention Date">Reset Date</button>
+                  ${src.file_ready ? `<button class="btn sm danger" data-act="srcdelorig" data-id="${esc(src.id)}">Delete Original</button>` : `<span class="pill dim">Original Removed</span>`}
+                </div>
+              </div>`;
+            }).join("") : `<p class="sub">No imported sources yet.</p>`}
+          </div>
+        </section>
+
+        <section class="set-sec"><h2>Deletion History (${hist.length})</h2>
+          <div style="display:grid;gap:6px;max-height:220px;overflow:auto">
+            ${hist.length ? hist.map(h => `<div class="row" style="justify-content:space-between;padding:6px 10px;border-radius:8px;background:var(--surface-2);font-size:12px">
+              <span><b>${esc(h.title || h.source_id)}</b> · ${esc(h.action)} (${esc(h.mode)}) · ${esc(h.policy_used)}</span>
+              <span class="sub">${new Date(h.deleted_at * 1000).toLocaleString()} · <b>${fmtSize(h.reclaimed_bytes || 0)}</b> (${esc(h.status)})</span>
+            </div>`).join("") : `<p class="sub">No deletion events recorded.</p>`}
+          </div>
+        </section>`;
     }
     if (tab === "apps") {
       const conn = S.accounts || [];
       const app = (key, name, logo, bg, desc, action, list) => `<div class="appcard"><span class="applogo" style="background:${bg}">${logo}</span>
           <div class="apptx"><b>${name}</b><span>${desc}</span>${list}</div><div class="appact">${action}</div></div>`;
-      const mine = plat => conn.filter(a => (a.platform || a.label || "").toLowerCase().includes(plat));
+      const mine = plat => conn.filter(a => (a.platform || "").toLowerCase() === plat || (plat !== "gdrive" && (a.label || "").toLowerCase().includes(plat)));
       const listOf = (arr, pf) => arr.length ? `<div class="applist">${arr.map(a => `<div class="accrow">${a.picture ? `<img class="accav" src="${esc(a.picture)}" alt="" style="object-fit:cover">` : `<span class="accav" aria-hidden="true">${esc((a.name || "?").replace(/^@/, "").charAt(0))}</span>`}
           <div class="acctx"><b>${esc(a.name)}</b><span>${esc(a.detail || `Added ${new Date((a.added || 0) * 1000).toLocaleDateString([], {day: "numeric", month: "short", year: "numeric"})}`)}</span></div>
           ${a.expired ? `<span class="pill bad">Expired</span>` : `<span class="pill ok"><i></i>Connected</span>`}
@@ -8465,13 +8823,19 @@ async function drawSettings(bodyOnly, perfRefresh) {
       const yt = '<svg viewBox="0 0 28 20" aria-hidden="true"><path fill="#FF0000" d="M27.4 3.12A3.52 3.52 0 0 0 24.92.64C22.73 0 14 0 14 0S5.27 0 3.08.64A3.52 3.52 0 0 0 .6 3.12C0 5.33 0 10 0 10s0 4.67.6 6.88a3.52 3.52 0 0 0 2.48 2.48C5.27 20 14 20 14 20s8.73 0 10.92-.64a3.52 3.52 0 0 0 2.48-2.48C28 14.67 28 10 28 10s0-4.67-.6-6.88z"/><path fill="#fff" d="M11.2 14.29 18.47 10 11.2 5.71z"/></svg>';
       const ig = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><radialGradient id="pcIgGrad" cx="28%" cy="108%" r="140%"><stop offset="0" stop-color="#FFDD55"/><stop offset=".1" stop-color="#FFDD55"/><stop offset=".5" stop-color="#FF543E"/><stop offset=".7" stop-color="#C837AB"/><stop offset="1" stop-color="#3771C8"/></radialGradient></defs><path fill="url(#pcIgGrad)" d="M12 2.16c3.2 0 3.58.01 4.85.07 1.17.05 1.8.25 2.23.41.56.22.96.48 1.38.9.42.42.68.82.9 1.38.16.42.36 1.06.41 2.23.06 1.27.07 1.65.07 4.85s-.01 3.58-.07 4.85c-.05 1.17-.25 1.8-.41 2.23a3.7 3.7 0 0 1-.9 1.38c-.42.42-.82.68-1.38.9-.42.16-1.06.36-2.23.41-1.27.06-1.65.07-4.85.07s-3.58-.01-4.85-.07c-1.17-.05-1.8-.25-2.23-.41a3.7 3.7 0 0 1-1.38-.9 3.7 3.7 0 0 1-.9-1.38c-.16-.42-.36-1.06-.41-2.23C2.17 15.58 2.16 15.2 2.16 12s.01-3.58.07-4.85c.05-1.17.25-1.8.41-2.23.22-.56.48-.96.9-1.38.42-.42.82-.68 1.38-.9.42-.16 1.06-.36 2.23-.41C8.42 2.17 8.8 2.16 12 2.16zM12 5.84a6.16 6.16 0 1 0 0 12.32 6.16 6.16 0 0 0 0-12.32zm0 10.16a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm6.4-11.85a1.44 1.44 0 1 0 0 2.88 1.44 1.44 0 0 0 0-2.88z"/></svg>';
       const tt = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#25F4EE" transform="translate(-.7 -.7)" d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64c.3 0 .59.04.86.13v-3.5a6.37 6.37 0 0 0-.86-.05A6.34 6.34 0 0 0 3.15 15.7a6.34 6.34 0 0 0 10.86 4.43 6.3 6.3 0 0 0 1.81-4.43V8.73a8.2 8.2 0 0 0 4.77 1.52V6.8a4.85 4.85 0 0 1-1-.11z"/><path fill="#FE2C55" transform="translate(.7 .7)" d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64c.3 0 .59.04.86.13v-3.5a6.37 6.37 0 0 0-.86-.05A6.34 6.34 0 0 0 3.15 15.7a6.34 6.34 0 0 0 10.86 4.43 6.3 6.3 0 0 0 1.81-4.43V8.73a8.2 8.2 0 0 0 4.77 1.52V6.8a4.85 4.85 0 0 1-1-.11z"/><path fill="#000" d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64c.3 0 .59.04.86.13v-3.5a6.37 6.37 0 0 0-.86-.05A6.34 6.34 0 0 0 3.15 15.7a6.34 6.34 0 0 0 10.86 4.43 6.3 6.3 0 0 0 1.81-4.43V8.73a8.2 8.2 0 0 0 4.77 1.52V6.8a4.85 4.85 0 0 1-1-.11z"/></svg>';
-      const ok = S.status.connect || {}, admin = me.is_admin;
+      const gd = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#0F9D58" d="M7.71 3.5L1.15 15l3.43 5.95L11.14 9.45z"/><path fill="#FFCD40" d="M16.29 3.5H7.71l6.56 11.37h8.58z"/><path fill="#4285F4" d="M10.75 14.87l-3.43 6.08h13.25l3.43-6.08z"/></svg>';
+      const ok = {...(S.status.connect || {}), gdrive: !!S.status.gdrive_connect}, admin = me.is_admin;
       const setup = admin ? await api("/api/apps").catch(() => null) : null;
+      if (setup && setup.youtube && !setup.gdrive) setup.gdrive = {...setup.youtube, redirect: location.origin + "/oauth/gdrive/callback"};
       const GUIDE = {
         youtube: ["https://console.cloud.google.com/apis/credentials", "Google Cloud",
           ["Create a project and turn on <b>YouTube Data API v3</b>.", "Create an <b>OAuth client ID</b> of type <b>Web application</b>.",
            "Add the address below under <b>Authorised redirect URIs</b>.", "Paste its Client ID and Client secret here."],
           "Until Google verifies your app, people see a warning when they connect, and uploads stay private."],
+        gdrive: ["https://console.cloud.google.com/apis/credentials", "Google Cloud",
+          ["Create or reuse your Google Cloud project and turn on <b>Google Drive API</b>.", "Add the address below under <b>Authorised redirect URIs</b> in your Web application OAuth client.",
+           "Paste its Client ID and Client secret below (or reuse the existing Google client)."],
+          "Uses official Google Drive OAuth (read-only) so you can import your private Drive videos without sharing cookies or passwords."],
         instagram: ["https://developers.facebook.com/apps", "Meta for Developers",
           ["Create a Meta app and add <b>Instagram → API setup with Instagram login</b>.",
            "Add the HTTPS redirect URI below under <b>OAuth Redirect URIs</b>.",
@@ -8491,7 +8855,7 @@ async function drawSettings(bodyOnly, perfRefresh) {
             <p class="sub">Register this app once with <a href="${g[0]}" target="_blank" rel="noopener">${g[1]}</a>.</p>
             <ol>${g[2].map(x => `<li>${x}</li>`).join("")}</ol>
             <div class="copyrow"><code>${esc(st.redirect)}</code><button class="btn sm" data-act="copytext" data-t="${esc(st.redirect)}">${ic("copy")}Copy</button></div>
-            ${!st.https && pf !== "youtube" ? `<p class="warnline">${name} requires an HTTPS redirect URI. Expose PULLR via a secure HTTPS tunnel (e.g. Cloudflare Tunnel or ngrok) and set <code>PEAKCUT_PUBLIC_URL</code> (or <code>INSTAGRAM_REDIRECT_URI</code>) first.</p>` : ""}
+            ${!st.https && pf !== "youtube" && pf !== "gdrive" ? `<p class="warnline">${name} requires an HTTPS redirect URI. Expose KLYP STUDIO via a secure HTTPS tunnel (e.g. Cloudflare Tunnel or ngrok) and set <code>KLYP_PUBLIC_URL</code> (or <code>INSTAGRAM_REDIRECT_URI</code>) first.</p>` : ""}
             <div class="fields"><label class="f">${esc(st.id_label)}<input id="app_id" placeholder="${st.ready ? "Saved: " + esc(st.id_hint) + ". Paste a new one to replace it" : ""}" autocomplete="off" spellcheck="false"></label>
               <label class="f">${esc(st.secret_label)}<input id="app_secret" type="password" placeholder="${st.ready ? "Saved. Paste a new one to replace it" : ""}" autocomplete="off"></label>
               <label class="sw span"><input type="checkbox" id="app_open" ${st.open ? "checked" : ""}><span>Open to all users<small>Leave off while in Development mode (only testers can connect).</small></span></label>
@@ -8505,6 +8869,7 @@ async function drawSettings(bodyOnly, perfRefresh) {
         <div class="apps">
           ${card("instagram", "Instagram", ig, "linear-gradient(45deg,#F58529,#DD2A7B,#8134AF)", "Post clips as Reels.")}
           ${card("youtube", "YouTube", yt, "#FF0000", "Post clips to your channel as Shorts.")}
+          ${card("gdrive", "Google Drive", gd, "#FFFFFF", "Import private Google Drive videos securely via official OAuth.")}
           ${card("tiktok", "TikTok", tt, "#000", "Post clips straight to your TikTok.")}
         </div></section>${admin ? await ytCookiesCard(yt) : ""}`;
     }
@@ -8548,16 +8913,26 @@ async function loadClipTranscript(jid, cid) {
   if (!box) return;
   const j = jobOf(jid), c = j?.clips.find(x => x.id === cid);
   if (!c) return;
-  let words = c.custom_words || [];
-  if (!words.length) {
+  let words = [];
+  if (Array.isArray(c.custom_words) && c.custom_words.length) {
+    words = c.custom_words.map(w => {
+      const ws = Number(w.clip_s ?? w.s ?? 0), we = Number(w.clip_e ?? w.e ?? ws + 0.06);
+      return {...w, s: ws, e: we, clip_s: ws, clip_e: we};
+    });
+  } else {
     try {
       const all_w = await api(`/media/${jid}/words.json`);
-      words = all_w.filter(w => w.s >= c.start - 0.2 && w.s <= c.end + 0.2);
+      const cs = Number(c.start || 0), ce = Number(c.end || 0);
+      words = all_w.filter(w => w.e > cs && w.s < ce).map(w => {
+        const ws = Math.max(0, Number((w.s - cs).toFixed(3)));
+        const we = Math.max(ws + 0.02, Number((w.e - cs).toFixed(3)));
+        return {...w, s: ws, e: we, clip_s: ws, clip_e: we, src_s: w.s, src_e: w.e};
+      });
     } catch {
       words = [];
     }
   }
-  D.currentWords = words.map(w => ({...w}));
+  D.currentWords = words.map(w => ({...w, clip_s: Number(w.clip_s ?? w.s ?? 0), clip_e: Number(w.clip_e ?? w.e ?? 0)}));
   renderTranscriptWords();
 }
 
@@ -8569,7 +8944,8 @@ function renderTranscriptWords() {
     return;
   }
   box.innerHTML = D.currentWords.map((w, idx) => {
-    return `<button type="button" class="chip sm trans-word" data-act="seekword" data-t="${w.s}" data-ws="${w.s}" data-we="${w.e}" data-widx="${idx}" title="Jump to ${w.s}s" style="padding:2px 7px;font-size:11px;line-height:1.3">${esc(w.w)}</button>`;
+    const ws = Number(w.clip_s ?? w.s ?? 0), we = Number(w.clip_e ?? w.e ?? 0);
+    return `<button type="button" class="chip sm trans-word" data-act="seekword" data-t="${ws}" data-ws="${ws}" data-we="${we}" data-widx="${idx}" title="Jump to ${ws.toFixed(2)}s" style="padding:2px 7px;font-size:11px;line-height:1.3">${esc(w.w)}</button>`;
   }).join("");
 }
 function drawClipDlg(full) {
@@ -8580,6 +8956,9 @@ function drawClipDlg(full) {
       <button type="button" class="vp-big" aria-label="Play">${VP.play}</button>
       <div class="vp-bar"><button type="button" class="vp-b vp-pp" aria-label="Play or pause">${VP.pause}</button>
         <input type="range" class="vp-seek" min="0" max="1000" value="0" step="1" aria-label="Seek"><span class="vp-t">0:00</span>
+        <select class="vp-speed" aria-label="Playback speed" style="background:rgba(15,18,26,0.85);color:#fff;border:1px solid rgba(255,255,255,0.2);border-radius:6px;font-size:11px;padding:2px 4px;margin:0 4px;">
+          <option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="1" selected>1x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option>
+        </select>
         <button type="button" class="vp-b vp-mute" aria-label="Sound on or off">${VP.vol}</button><button type="button" class="vp-b vp-fs" aria-label="Full screen">${VP.fs}</button></div></div>`
     : c.status === "error" ? `<div class="err" style="padding:20px;text-align:center">${esc(c.error || "Could not make this clip.")}</div>`
     : `<span class="making">${c.status === "rendering" ? "Making this clip…" : "Waiting its turn…"}</span>`;
@@ -8602,7 +8981,7 @@ function drawClipDlg(full) {
     const edTabBtn = (k, lbl) => `<button type="button" data-act="cestudtab" data-k="${k}" aria-pressed="${D.edTab === k}">${lbl}</button>`;
     dlg.innerHTML = `<div class="ce2 ce3">
       <div class="ce2-l"><div class="ce2-box"><div id="stage" class="ce2-vid">${stage}</div></div>
-        <div class="ce-trim" style="margin-top:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:var(--surface2,var(--bg2))">
+        <div class="ce-trim" style="margin-top:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface,#fff);color:var(--text)">
           <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12px">
             <b>Timeline Trim & Word-Sync</b>
             <span class="sub" id="cdtrimlen">${fmt(Math.max(0, tEnd - tStart))}</span>
@@ -8630,7 +9009,7 @@ function drawClipDlg(full) {
         <div class="ce3-head"><div><b title="${esc(c.title || c.hook || "")}">${esc(c.title || c.hook || "Untitled clip")}</b>
           <span>${fmt(c.end - c.start)}${cr ? ` · ${esc(cr.name)}` : ""}${c.score ? ` · Score ${c.score}` : ""}</span>
           ${cp ? `<span class="ce3-camp cc${cp.color}"><i></i>${esc(cp.name)}</span>` : ""}</div>
-          <button class="btn icon ghost sm" data-act="closedlg" aria-label="Close">${ic("x")}</button></div>
+          <button type="button" class="btn icon ghost sm" data-act="closedlg" aria-label="Close">${ic("x")}</button></div>
         <div class="ce-tabs-bar" role="tablist">
           ${edTabBtn("studio", "Subtitles & Post")}
           ${edTabBtn("effects", "Effects & FX")}
@@ -8796,25 +9175,49 @@ const VP = {play: '<svg viewBox="0 0 24 24"><path d="M8 5.6v12.8a1 1 0 0 0 1.5.8
   vol: '<svg viewBox="0 0 24 24"><path d="M4 9.5v5a1 1 0 0 0 1 1h3l4.4 3.6a.8.8 0 0 0 1.3-.6V5.5a.8.8 0 0 0-1.3-.6L8 8.5H5a1 1 0 0 0-1 1Z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>',
   mute: '<svg viewBox="0 0 24 24"><path d="M4 9.5v5a1 1 0 0 0 1 1h3l4.4 3.6a.8.8 0 0 0 1.3-.6V5.5a.8.8 0 0 0-1.3-.6L8 8.5H5a1 1 0 0 0-1 1Z" fill="currentColor"/><path d="m17 9.5 5 5m0-5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   fs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/></svg>'};
+function findActiveWordIndex(words, t) {
+  if (!words || !words.length) return -1;
+  let lo = 0, hi = words.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const w = words[mid];
+    const s = Number(w.clip_s ?? w.s ?? 0), e = Number(w.clip_e ?? w.e ?? 0);
+    if (t < s) hi = mid - 1;
+    else if (t >= e) lo = mid + 1;
+    else return mid;
+  }
+  return -1;
+}
+
 function vpWire() {
   const box = $("#clipdlg .vp"); if (!box || box.dataset.w) return; box.dataset.w = "1";
-  const v = $("video", box), pp = $(".vp-pp", box), big = $(".vp-big", box), seek = $(".vp-seek", box), t = $(".vp-t", box), mu = $(".vp-mute", box);
+  const v = $("video", box), pp = $(".vp-pp", box), big = $(".vp-big", box), seek = $(".vp-seek", box), t = $(".vp-t", box), mu = $(".vp-mute", box), spd = $(".vp-speed", box);
   const toggle = () => v.paused ? v.play() : v.pause();
-  const paint = () => { box.classList.toggle("paused", v.paused); pp.innerHTML = v.paused ? VP.play : VP.pause; mu.innerHTML = v.muted ? VP.mute : VP.vol; };
   const time = () => {
-    const d = v.duration || 0; seek.value = d ? Math.round(v.currentTime / d * 1000) : 0; seek.style.setProperty("--p", (seek.value / 10) + "%"); t.textContent = `${fmt(v.currentTime)} / ${fmt(d)}`;
-    const j = jobOf(D.jid), c = j?.clips.find(x => x.id === D.cid);
-    if (c && $("#clipTranscript")) {
-      const abs = (c.start || 0) + (v.currentTime || 0);
-      $$("#clipTranscript [data-ws]").forEach(el => el.classList.toggle("primary", abs >= Number(el.dataset.ws) && abs <= Number(el.dataset.we)));
+    const ct = Number(v.currentTime || 0), d = Number(v.duration || 0);
+    seek.value = d ? Math.round(ct / d * 1000) : 0;
+    seek.style.setProperty("--p", (seek.value / 10) + "%");
+    t.textContent = `${fmt(ct)} / ${fmt(d)}`;
+    if (D.currentWords?.length && $("#clipTranscript")) {
+      const activeIdx = findActiveWordIndex(D.currentWords, ct);
+      $$("#clipTranscript [data-widx]").forEach(el => {
+        el.classList.toggle("primary", Number(el.dataset.widx) === activeIdx);
+      });
     }
   };
+  const paint = () => {
+    box.classList.toggle("paused", v.paused);
+    pp.innerHTML = v.paused ? VP.play : VP.pause;
+    mu.innerHTML = v.muted ? VP.mute : VP.vol;
+  };
   v.addEventListener("click", toggle); big.addEventListener("click", toggle); pp.addEventListener("click", toggle);
-  ["play", "pause", "volumechange"].forEach(e => v.addEventListener(e, paint));
-  ["timeupdate", "loadedmetadata"].forEach(e => v.addEventListener(e, time));
+  ["play", "pause", "ended", "volumechange"].forEach(e => v.addEventListener(e, paint));
+  ["timeupdate", "loadedmetadata", "seeking", "seeked", "ratechange"].forEach(e => v.addEventListener(e, time));
   seek.addEventListener("input", () => { if (v.duration) v.currentTime = seek.value / 1000 * v.duration; time(); });
+  if (spd) spd.addEventListener("change", () => { v.playbackRate = Number(spd.value) || 1; time(); });
   mu.addEventListener("click", () => { v.muted = !v.muted; });
   $(".vp-fs", box).addEventListener("click", () => document.fullscreenElement ? document.exitFullscreen() : box.requestFullscreen?.());
+  $("#clipdlg")?.querySelector('[data-act="closedlg"]')?.addEventListener("click", ev => { ev.stopPropagation(); $("#clipdlg").close(); });
   paint(); time();
 }
 function cdCal() {
@@ -8914,7 +9317,7 @@ async function studioLoadCompliance(jid, cid) {
       <div class="card" style="padding:10px 12px;margin-bottom:10px">
         <div class="row" style="gap:6px;flex-wrap:wrap">
           <select id="cr_type" aria-label="Requirement type">${D.compTypes.map(t => `<option value="${esc(t.id)}">${esc(t.label)}</option>`).join("")}</select>
-          <input id="cr_title" placeholder="Title (e.g. Mention PULLR Pro)" style="flex:1;min-width:140px">
+          <input id="cr_title" placeholder="Title (e.g. Mention KLYP STUDIO Pro)" style="flex:1;min-width:140px">
           <input id="cr_desc" placeholder="Keywords / phrases / rules (comma-separated)" style="flex:1;min-width:160px">
           <label class="sub" style="font-size:11px"><input type="checkbox" id="cr_mand" checked> Mandatory</label>
           <button type="button" class="btn sm primary" data-act="compadd">${ic("plus")}Add Rule</button>
@@ -8946,6 +9349,10 @@ function applyTheme(t) {
   const mc = document.querySelector('meta[name="theme-color"]');
   if (mc) mc.setAttribute("content", t === "dark" ? "#000000" : "#f5f5f7");
   try { localStorage.setItem("pullr_theme", t); localStorage.setItem("peakcut_theme", t); } catch {}
+  if (window.PullrTheme) {
+    window.PullrTheme.applyAccent();
+    window.PullrTheme.applyBg();
+  }
   drawShell();
 }
 try {
@@ -8966,6 +9373,15 @@ function render() {
   if (S.view === "library" && $("#bulkBatchesBox")) drawBulkBatches();
   if ($("#clog")) drawLog();
   if (D.jid) drawClipDlg(false);
+  if (window.PullrMotion) {
+    const busyLoad = S.jobs.some(j => j.status === "running" || j.status === "queued" || j.status === "live");
+    window.PullrMotion.setHeavyLoad(busyLoad);
+    window.PullrMotion.stagger(".clips .clip, #ov .tiles .tile, .src-grid > .card, .c-grid > .c-card");
+  }
+  if (window.PullrBubbles) {
+    const hero = $("#heroSlot .hero"); if (hero) window.PullrBubbles.attachAmbient(hero, {count: 6});
+    $$("#jobs .empty, #ov .empty, #bulkBatchesBox .empty").forEach(el => window.PullrBubbles.attachAmbient(el, {count: 4}));
+  }
 }
 async function tick() {
   try {
@@ -9052,7 +9468,7 @@ document.addEventListener("change", async e => {
     syncCaptionStyle(t);
   }
   if (t.id === "upd_auto") {
-    try { await send("/api/update/auto", {on: t.checked}, "PUT"); toast(t.checked ? "PULLR will update by itself." : "Automatic updates are off.", "ok"); }
+    try { await send("/api/update/auto", {on: t.checked}, "PUT"); toast(t.checked ? "KLYP STUDIO will update by itself." : "Automatic updates are off.", "ok"); }
     catch (err) { t.checked = !t.checked; toast(err.message, "bad"); }
     return;
   }
@@ -9121,7 +9537,7 @@ document.addEventListener("click", async e => {
       if (S.tplEdit) { tplDraftClear(); S.tplEdit = null; }
       return go(d.v, d.t || d.tab); }
     if (a === "airemove") {
-      if (!await ask("Remove your AI key?", "PULLR can't make clips or record until you add a key again.", "Remove", true)) return;
+      if (!await ask("Remove your AI key?", "KLYP STUDIO can't make clips or record until you add a key again.", "Remove", true)) return;
       b.disabled = true;
       await api("/api/ai/key", {method: "DELETE"});
       S.status = await api("/api/status"); drawShell(); await drawAiKey(); loadUsage();
@@ -9776,16 +10192,40 @@ document.addEventListener("click", async e => {
     if (a === "savetranscfg") {
       const payload = {
         engine: $("#cfg_engine").value,
+        accuracy_mode: $("#cfg_acc_mode")?.value || "accuracy_first",
+        script_pref: $("#cfg_script_pref")?.value || "roman",
         model_size: $("#cfg_model_size").value,
         beam_size: Number($("#cfg_beam_size").value) || 5,
         compute_type: $("#cfg_compute_type").value,
         vad_filter: $("#cfg_vad").checked,
+        two_pass_verify: $("#cfg_two_pass")?.checked !== false,
         romanize_any: $("#cfg_roman_any")?.checked !== false,
         custom_vocabulary: $("#cfg_vocab").value.split(",").map(s => s.trim()).filter(Boolean)
       };
       await send("/api/transcription/settings", payload, "PUT");
-      toast("Transcription settings saved!", "ok");
+      toast("Transcription & alignment settings saved!", "ok");
       return drawSettings();
+    }
+    if (a === "testtranspipeline") {
+      const box = $("#transTestOut");
+      if (box) box.innerHTML = `<div class="lp wait">Running real speech synthesis + Whisper + CTC alignment benchmark…</div>`;
+      b.disabled = true;
+      try {
+        const res = await api("/api/transcription/test", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({ sample_text: "Google Drive folders import automatically and generate word synchronized captions cleanly." }),
+          timeoutMs: 90000,
+        });
+        if (box) box.innerHTML = `<div class="card" style="padding:12px;font-size:12px;background:var(--surface-2)">
+          <b>Test Passed in ${res.took_sec}s</b> · Duration: ${res.duration_sec}s · WER: ${res.metrics?.wer ?? 0}% · CER: ${res.metrics?.cer ?? 0}% · Words: ${res.word_count} · Method: ${esc(res.words?.[0]?.align_method || "ctc")}
+          <div class="sub" style="margin-top:4px">"${esc(res.transcript)}"</div>
+          <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:6px">${(res.words || []).slice(0, 10).map(w => `<span class="pill">${esc(w.w)} (${w.s.toFixed(2)}-${w.e.toFixed(2)}s)</span>`).join("")}</div>
+        </div>`;
+      } catch (err) {
+        if (box) box.innerHTML = `<div class="lp bad">${ic("warn")}<span>${esc(err.message)}</span></div>`;
+      } finally { b.disabled = false; }
+      return;
     }
     if (a === "open_template_browser") {
       const j = jobOf(D.jid), c = j?.clips.find(x => x.id === D.cid);
@@ -10103,7 +10543,7 @@ document.addEventListener("click", async e => {
     }
     if (a === "storsave") {
       const s = await send("/api/storage", {path: $("#stor_new").value, move: $("#stor_move").checked}, "PUT");
-      S.storOpen = false; toast("Saved. Close PULLR and start it again to switch to the new folder.", "ok"); return drawSettings();
+      S.storOpen = false; toast("Saved. Close KLYP STUDIO and start it again to switch to the new folder.", "ok"); return drawSettings();
     }
     if (a === "storcancel") { await send("/api/storage", {cancel: true}, "PUT"); toast("Kept the current folder", "ok"); return drawSettings(); }
     if (a === "appsetup") { S.setupOpen = d.p && S.setupOpen !== d.p ? d.p : ""; return drawSettings(); }
@@ -10218,8 +10658,8 @@ document.addEventListener("click", async e => {
       await api(`/api/accounts/${d.id}`, {method:"DELETE"}); await tick(); return drawSettings();
     }
     if (a === "seekword") {
-      const v = $("#stage video"), c = jobOf(D.jid)?.clips.find(x => x.id === D.cid);
-      if (v && c) { v.currentTime = Math.max(0, Number(d.t || 0) - Number(c.start || 0)); if (v.paused) v.play().catch(() => {}); }
+      const v = $("#stage video");
+      if (v) { v.currentTime = Math.max(0, Number(d.t || 0)); if (v.paused) v.play().catch(() => {}); }
       return;
     }
     if (a === "cdtrimapply") {
@@ -10710,6 +11150,8 @@ function drawBulkBatches() {
               ${it.error ? `<div class="err" style="font-size:11.5px;margin:2px 0 0">${esc(it.error)}</div>` : ""}
             </div>
             <div class="row" style="gap:6px">
+              ${it.status === "error" || it.status === "cancelled" ? `<button type="button" class="btn sm" data-act="bulkretryitem" data-bid="${esc(b.id)}" data-id="${esc(it.id)}">Retry</button>` : ""}
+              ${it.status === "queued" || it.status === "downloading" ? `<button type="button" class="btn sm ghost" data-act="bulkcancelitem" data-bid="${esc(b.id)}" data-id="${esc(it.id)}">Cancel</button>` : ""}
               ${it.source_id ? `<button type="button" class="btn sm ghost" data-act="opensrc" data-id="${esc(it.source_id)}">Open Source</button>` : ""}
               ${it.job_id && it.clip_count > 0 ? `<button type="button" class="btn sm" data-act="viewsrcclips" data-jid="${esc(it.job_id)}">View Clips</button>` : ""}
             </div>
@@ -10779,7 +11221,7 @@ function drawSources() {
       ${thumb}
       <div style="flex:1;min-width:240px">
         <div class="row" style="gap:8px;align-items:center;margin-bottom:4px;flex-wrap:wrap">
-          <span class="pill brand">${esc(s.platform || "video")}</span>
+          <span class="pill brand">${esc(s.platform === "gdrive" ? "Google Drive" : (s.platform || "video"))}</span>
           ${stBadge}
           <b>${esc(s.title || s.url)}</b>
         </div>
@@ -10793,7 +11235,9 @@ function drawSources() {
       <div class="row" style="gap:8px;flex-wrap:wrap">
         <button type="button" class="btn sm primary" data-act="moreclips" data-id="${esc(s.id)}">${ic("scissors")}Generate More Clips</button>
         ${s.latest_job_id ? `<button type="button" class="btn sm" data-act="viewsrcclips" data-jid="${esc(s.latest_job_id)}">${ic("film")}View Clips</button>` : ""}
-        <button type="button" class="btn sm ghost" data-act="delsource" data-id="${esc(s.id)}">${ic("trash")}Delete</button>
+        <button type="button" class="btn sm ${s.keep_forever ? "primary" : "ghost"}" data-act="srckeep" data-id="${esc(s.id)}" data-val="${s.keep_forever ? "0" : "1"}">${s.keep_forever ? "Keep Forever" : "Protect"}</button>
+        ${s.file_ready ? `<button type="button" class="btn sm" data-act="srcdelorig" data-id="${esc(s.id)}" title="Delete local original video file; clips and transcripts remain safe">Delete Original Video</button>` : `<span class="pill dim">Original Removed</span>`}
+        <button type="button" class="btn sm ghost" data-act="delsource" data-id="${esc(s.id)}">${ic("trash")}Remove Source</button>
       </div>
     </div>`;
   }).join("")}</div>`;
@@ -10897,6 +11341,7 @@ document.addEventListener("click", async e => {
   const actEl = e.target.closest("[data-act]");
   if (actEl) {
     const a = actEl.dataset.act;
+    const d = actEl.dataset;
     if (a === "settheme") {
       document.documentElement.classList.add("theme-anim");
       applyTheme(d.t || "dark");
@@ -10904,10 +11349,37 @@ document.addEventListener("click", async e => {
       if (S.view === "settings") drawSettings(true);
       return;
     }
+    if (a === "setaccent" || a === "resetaccent") {
+      const hex = a === "resetaccent" ? "" : (d.c || "");
+      if (window.PullrTheme) {
+        const applied = window.PullrTheme.setAccent(hex);
+        window._accentWheel?.setHex(applied || window.PullrTheme.effectiveAccentHex());
+      }
+      if (S.view === "settings") drawSettings(true);
+      toast(hex ? "Primary button color updated." : "Restored default green button color.", "ok");
+      return;
+    }
+    if (a === "setbg" || a === "resetbg") {
+      const hex = a === "resetbg" ? "" : (d.c || "");
+      if (window.PullrTheme) {
+        const applied = window.PullrTheme.setBg(hex, S.theme);
+        window._bgWheel?.setHex(applied || window.PullrTheme.effectiveBgHex(S.theme));
+      }
+      if (S.view === "settings") drawSettings(true);
+      toast(hex ? `Updated ${S.theme} mode background color.` : `Restored default ${S.theme} mode background.`, "ok");
+      return;
+    }
+    if (a === "setmotion") {
+      if (window.PullrMotion) window.PullrMotion.setPref(d.m || "full");
+      if (S.view === "settings") drawSettings(true);
+      toast("Motion preference updated: " + (d.m || "full"), "ok");
+      return;
+    }
     if (a === "toggledecor") {
       const off = !!$("#cfg_nodecor")?.checked;
       document.documentElement.classList.toggle("no-decor", off);
       try { localStorage.setItem("pullr_no_decor", off ? "1" : "0"); } catch {}
+      if (window.PullrMotion && off) window.PullrMotion.setPref("reduced");
       toast(off ? "Decorative animations disabled." : "Decorative animations enabled.", "ok");
       return;
     }
@@ -11023,9 +11495,112 @@ document.addEventListener("click", async e => {
       return;
     }
     if (a === "addmode") {
-      S.addMode = actEl.dataset.m === "bulk" ? "bulk" : "single";
+      S.addMode = actEl.dataset.m === "bulk" ? "bulk" : (actEl.dataset.m === "gdrive_folder" ? "gdrive_folder" : "single");
       drawAdd(S.view === "overview" ? "hero" : "compact");
       return;
+    }
+    if (a === "gdfclear") {
+      S.gdFolder = { url: "", recursive: true, scanning: false, submitting: false, preview: null, err: "" };
+      drawAdd(S.view === "overview" ? "hero" : "compact");
+      return;
+    }
+    if (a === "gdfscan") {
+      const fUrl = $("#gdFolderUrl")?.value.trim() || S.gdFolder.url || "";
+      const rec = $("#gdFolderRec") ? $("#gdFolderRec").checked : S.gdFolder.recursive;
+      S.gdFolder = { ...S.gdFolder, url: fUrl, recursive: rec, err: "" };
+      if (!fUrl) return toast("Paste a Google Drive folder link first.", "bad");
+      S.gdFolder.scanning = true;
+      drawAdd(S.view === "overview" ? "hero" : "compact");
+      try {
+        const res = await send("/api/gdrive/folder/preview", { url: fUrl, recursive: rec });
+        S.gdFolder.preview = res;
+      } catch (err) {
+        S.gdFolder.err = err.message;
+        S.gdFolder.preview = null;
+      } finally {
+        S.gdFolder.scanning = false;
+        drawAdd(S.view === "overview" ? "hero" : "compact");
+      }
+      return;
+    }
+    if (a === "gdfimport") {
+      const pv = S.gdFolder.preview;
+      if (!pv) return;
+      const mode = actEl.dataset.mode === "import_only" ? "import_only" : "import_and_clip";
+      const chosen = (pv.videos || []).filter(v => v.action !== "skip");
+      if (!chosen.length) return toast("Select at least one eligible video.", "bad");
+      S.gdFolder.submitting = true;
+      drawAdd(S.view === "overview" ? "hero" : "compact");
+      try {
+        const opts = typeof addOptions === "function" ? addOptions() : { max_clips: Number($("#o_max")?.value || 6), min_len: Number($("#o_min")?.value || 15), max_len: Number($("#o_maxlen")?.value || 60), captions: $("#o_captions")?.checked !== false, lang: $("#o_lang")?.value || "auto" };
+        await send("/api/gdrive/folder/import", {
+          folder_name: pv.folder_name,
+          mode,
+          videos: chosen,
+          options: opts,
+          creator: $("#o_creator")?.value || "",
+          client_token: "gdf_" + Date.now(),
+        });
+        toast(mode === "import_only" ? `Importing ${chosen.length} video(s) into Video Sources.` : `Queued ${chosen.length} folder video(s) for clipping!`, "ok");
+        S.gdFolder = { url: "", recursive: true, scanning: false, submitting: false, preview: null, err: "" };
+        await tick();
+        go(mode === "import_only" ? "sources" : "library");
+      } finally {
+        S.gdFolder.submitting = false;
+        if ($("#add")) drawAdd(S.view === "overview" ? "hero" : "compact");
+      }
+      return;
+    }
+    if (a === "bulkretryitem") { await send(`/api/bulk/batches/${encodeURIComponent(actEl.dataset.bid)}/items/${encodeURIComponent(actEl.dataset.id)}/retry`, {}); await loadBulkBatches(); toast("Retrying video.", "ok"); return; }
+    if (a === "bulkcancelitem") { await send(`/api/bulk/batches/${encodeURIComponent(actEl.dataset.bid)}/items/${encodeURIComponent(actEl.dataset.id)}/cancel`, {}); await loadBulkBatches(); toast("Video cancelled.", "ok"); return; }
+    if (a === "retsave") {
+      await send("/api/storage/retention", {
+        policy: $("#ret_policy")?.value || "never",
+        anchor: $("#ret_anchor")?.value || "imported",
+        custom_value: Number($("#ret_cval")?.value || 14),
+        custom_unit: $("#ret_cunit")?.value || "days",
+        warning_window: $("#ret_warn")?.value || "3d",
+      }, "PUT");
+      toast("Retention policy saved!", "ok");
+      return drawSettings();
+    }
+    if (a === "retpause") {
+      const nextPaused = !(S.stor?.retention?.paused);
+      await send("/api/storage/retention", { paused: nextPaused }, "PUT");
+      toast(nextPaused ? "Automatic cleanup paused." : "Automatic cleanup resumed.", "ok");
+      return drawSettings();
+    }
+    if (a === "retrunnow") {
+      const res = await send("/api/storage/run-cleanup", { force: true });
+      toast(`Cleanup complete: ${res.deleted || 0} deleted, ${fmtSize(res.reclaimed_bytes || 0)} freed.`, "ok");
+      return drawSettings();
+    }
+    if (a === "srckeep") {
+      const kf = actEl.dataset.val === "1";
+      await send(`/api/sources/${encodeURIComponent(actEl.dataset.id)}/protection`, { keep_forever: kf });
+      toast(kf ? "Protected with Keep Forever." : "Removed Keep Forever protection.", "ok");
+      if (S.view === "settings") return drawSettings();
+      return loadSources();
+    }
+    if (a === "srcresetret") {
+      await send(`/api/sources/${encodeURIComponent(actEl.dataset.id)}/protection`, { reset_retention: true });
+      toast("Retention timer reset to today.", "ok");
+      return drawSettings();
+    }
+    if (a === "srcdelorig") {
+      if (!await ask("Delete original source video?", "Deletes only the local downloaded original file to free space. Generated clips, captions, transcripts, and Source URL remain safe.", "Delete Original Video", true)) return;
+      const res = await send(`/api/sources/${encodeURIComponent(actEl.dataset.id)}/delete-original`, {});
+      toast(`Original deleted (${fmtSize(res.reclaimed_bytes || 0)} reclaimed). Clips preserved.`, "ok");
+      if (S.view === "settings") return drawSettings();
+      return loadSources();
+    }
+    if (a === "storbulkdel") {
+      const ids = $$('[data-storsel]:checked').map(el => el.dataset.storsel).filter(Boolean);
+      if (!ids.length) return toast("Select at least one source video first.", "bad");
+      if (!await ask(`Delete ${ids.length} original video(s)?`, "Deletes only KLYP STUDIO local original video files. Generated clips and transcripts stay safe.", "Delete Originals", true)) return;
+      const res = await send("/api/storage/bulk-delete", { source_ids: ids, mode: "delete_original", confirmed: true });
+      toast(`Reclaimed ${fmtSize(res.reclaimed_bytes || 0)}.`, "ok");
+      return drawSettings();
     }
     if (a === "openbulk") {
       S.addMode = "bulk";
@@ -11125,10 +11700,11 @@ document.addEventListener("click", async e => {
       return;
     }
     if (a === "delsource") {
-      if (!await ask("Delete saved source?", "This removes the source entry from your library.", "Delete", true)) return;
-      await api(`/api/sources/${encodeURIComponent(actEl.dataset.id)}`, {method: "DELETE"});
+      if (!await ask("Remove source completely?", "Removes source metadata and original file from KLYP STUDIO. Generated clips remain safe unless deleted separately below.", "Remove Source Metadata", true)) return;
+      const delClips = await ask("Also delete generated clips?", "Choose OK to permanently delete all generated clips for this source, or Cancel to keep generated clips.", "Yes, Delete Clips Too", true);
+      await api(`/api/sources/${encodeURIComponent(actEl.dataset.id)}?delete_files=1&delete_clips=${delClips ? 1 : 0}&confirmed=1`, {method: "DELETE"});
       await loadSources();
-      toast("Source removed.", "ok");
+      toast(delClips ? "Source and generated clips removed." : "Source removed (generated clips kept).", "ok");
       return;
     }
   }

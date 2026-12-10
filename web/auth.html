@@ -3,12 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in to PULLR</title>
-<meta name="description" content="Sign in or create your PULLR account.">
+<title>Sign in to KLYP STUDIO</title>
+<meta name="description" content="Sign in or create your KLYP STUDIO account.">
 <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script>(function(){try{var t=localStorage.getItem('pullr_theme')||localStorage.getItem('peakcut_theme')||'dark';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="/assets/liquid-glass.css?v=20261210">
 <style>
 :root{--brand:#0066cc;--brand-hi:#0071e3;--on-brand:#ffffff;--ink:#1d1d1f;--soft:rgba(0, 102, 204, 0.10);--line-b:rgba(0, 102, 204, 0.30);--deep:#0066cc;
   --frame:#000000;--frame-2:#272729;--frame-text:#f5f5f7;--frame-dim:#cccccc;
@@ -110,12 +112,20 @@ input::placeholder{color:var(--faint)}
 .legal a{color:var(--dim)}
 .g{width:20px;height:20px}
 .mobile-logo{display:none}
+html[data-theme="dark"] body{background:var(--bg);color:var(--text)}
+html[data-theme="dark"] .side{background:radial-gradient(620px 420px at 18% 14%,rgba(183,255,60,0.08),transparent 65%),radial-gradient(640px 420px at 88% 82%,rgba(59,158,255,0.12),transparent 65%),#06080c;border-right:1px solid rgba(255,255,255,0.08)}
+html[data-theme="dark"] .side h1 em{color:var(--accent-lime,#b7ff3c)}
+html[data-theme="dark"] .side li svg{color:var(--accent-lime,#b7ff3c)}
+html[data-theme="dark"] .main{background:var(--lg-bg-3,rgba(18,21,30,0.82));border:1px solid var(--lg-border-3,rgba(255,255,255,0.14));box-shadow:var(--lg-shadow-3,0 20px 50px rgba(0,0,0,0.55));color:var(--text)}
+html[data-theme="dark"] .card h2{color:var(--text)}
+html[data-theme="dark"] input{background:rgba(255,255,255,0.05);border-color:rgba(255,255,255,0.14);color:var(--text)}
+html[data-theme="dark"] input:focus{background:rgba(255,255,255,0.08);border-color:var(--brand)}
 @media (max-width:860px){body{grid-template-columns:1fr;background:#fff}.side{display:none}.main{margin:0;border-radius:0;min-height:100vh;align-content:center}.mobile-logo{display:block;height:34px;margin-bottom:28px}}
 </style>
 </head>
 <body>
 <aside class="side">
-  <a href="/" aria-label="PULLR home"><img src="/brand/logo-light.svg" alt="PULLR"></a>
+  <a href="/" aria-label="KLYP STUDIO home"><img src="/brand/logo-light.svg" alt="KLYP STUDIO"></a>
   <div>
     <h1>Clips from every stream, <em>without watching all of it.</em></h1>
     <ul>
@@ -124,10 +134,10 @@ input::placeholder{color:var(--faint)}
       <li><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"/></svg><span>Free and open source: runs on your own AI key</span></li>
     </ul>
   </div>
-  <small>© <span id="year"></span> PULLR · <a href="/privacy" style="color:inherit">Privacy</a> · <a href="/terms" style="color:inherit">Terms</a></small>
+  <small>© <span id="year"></span> KLYP STUDIO · <a href="/privacy" style="color:inherit">Privacy</a> · <a href="/terms" style="color:inherit">Terms</a></small>
 </aside>
 <main class="main"><div class="card">
-  <a href="/"><img class="mobile-logo" src="/brand/logo.svg" alt="PULLR"></a>
+  <a href="/"><img class="mobile-logo" src="/brand/logo.svg" alt="KLYP STUDIO"></a>
   <div class="check" id="check" role="status">
     <div class="ico"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48Zm-96,85.15L52.57,64H203.43ZM98.71,128,40,181.81V74.19Zm11.84,10.85,12,11.05a8,8,0,0,0,10.82,0l12-11.05,58,53.15H52.57ZM157.29,128,216,74.18V181.82Z"/></svg></div>
     <h2>Confirm your email</h2>
@@ -157,7 +167,7 @@ document.getElementById("year").textContent = new Date().getFullYear();
 const $ = id => document.getElementById(id), up = location.pathname === "/signup";
 const next = new URLSearchParams(location.search).get("next");
 const dest = next && /^\/(?![\/\\])[^\\\t\r\n]*$/.test(next) ? next : "/app";
-document.title = up ? "Create your PULLR account" : "Sign in to PULLR";
+document.title = up ? "Create your KLYP STUDIO account" : "Sign in to KLYP STUDIO";
 $("h").textContent = up ? "Create your account" : "Welcome back";
 $("p").textContent = up ? "Start clipping in a couple of minutes." : "Sign in to get back to your clips.";
 $("go").textContent = up ? "Create account" : "Sign in";
@@ -172,7 +182,7 @@ $("pwshow").addEventListener("click", () => {
   $("pwshow").setAttribute("aria-label", on ? "Hide password" : "Show password");
   p.focus();
 });
-$("swap").innerHTML = up ? 'Already have an account? <a href="/login">Sign in</a>' : 'New to PULLR? <a href="/signup">Create an account</a>';
+$("swap").innerHTML = up ? 'Already have an account? <a href="/login">Sign in</a>' : 'New to KLYP STUDIO? <a href="/signup">Create an account</a>';
 $("google").href = "/auth/google/start?next=" + encodeURIComponent(dest);
 const fail = m => { $("err").textContent = m; $("err").classList.add("on"); };
 const qs = new URLSearchParams(location.search);
@@ -201,5 +211,7 @@ $("f").addEventListener("submit", async e => {
   } catch (err) { fail(err.message); $("go").disabled = false; $("go").textContent = was; }
 });
 </script>
+<script src="/assets/motion-engine.js?v=20261210" defer></script>
+<script>window.addEventListener("DOMContentLoaded",()=>{try{if(window.PullrBubbles&&document.querySelector(".side"))window.PullrBubbles.attachAmbient(document.querySelector(".side"),{count:5});}catch(e){}});</script>
 </body>
 </html>

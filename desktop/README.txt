@@ -1,23 +1,23 @@
-PULLR — Standalone Windows Desktop Application
+KLYP STUDIO — Standalone Windows Desktop Application
 ==============================================
 
 Quick Start
 -----------
-1. Run PULLR-Setup.exe (or Install-PULLR.ps1) to install PULLR to:
-   %LOCALAPPDATA%\Programs\PULLR
-2. Double-click the "PULLR" icon on your Desktop to launch PULLR.
-3. Closing the PULLR application window or choosing "Quit PULLR" from the
-   system tray cleanly stops the local PULLR background server.
+1. Run KLYP-STUDIO-Setup.exe (or Install-KLYP-STUDIO.ps1) to install KLYP STUDIO to:
+   %LOCALAPPDATA%\Programs\KLYP STUDIO
+2. Double-click the "KLYP STUDIO" icon on your Desktop to launch KLYP STUDIO.
+3. Closing the KLYP STUDIO application window or choosing "Quit KLYP STUDIO" from the
+   system tray cleanly stops the local KLYP STUDIO background server.
 
 Paths
 -----
-- Application binaries : %LOCALAPPDATA%\Programs\PULLR
-- User data & database : %LOCALAPPDATA%\PULLR\data
-- Application logs     : %LOCALAPPDATA%\PULLR\logs
-- Pre-install backups  : %LOCALAPPDATA%\PULLR\backups
+- Application binaries : %LOCALAPPDATA%\Programs\KLYP STUDIO
+- User data & database : %LOCALAPPDATA%\KLYP STUDIO\data
+- Application logs     : %LOCALAPPDATA%\KLYP STUDIO\logs
+- Pre-install backups  : %LOCALAPPDATA%\KLYP STUDIO\backups
 
 Utilities
 ---------
-- Install-PULLR.ps1   : Install or repair PULLR while preserving user data.
-- Stop-PULLR.ps1      : Gracefully stop PULLR background processes.
-- Uninstall-PULLR.ps1 : Remove PULLR binaries and shortcuts (preserves user data by default).
+- Install-KLYP-STUDIO.ps1   : Install or repair KLYP STUDIO while preserving user data.
+- Stop-KLYP-STUDIO.ps1      : Gracefully stop KLYP STUDIO background processes.
+- Uninstall-KLYP-STUDIO.ps1 : Remove KLYP STUDIO binaries and shortcuts (preserves user data by default).

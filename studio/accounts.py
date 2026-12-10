@@ -27,6 +27,7 @@ SETTING_DEFAULTS = {"discord_webhook": "", "telegram_token": "", "telegram_chat"
                     "digest_hour": 8, "last_digest": "", "tour_done": False, "os_seen": False, "rated": False, "day_limit": 3}
 
 YT_SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
+GD_SCOPES = "https://www.googleapis.com/auth/drive.readonly"
 IG = "https://graph.instagram.com"
 FB = "https://graph.facebook.com/v21.0"      # Instagram through Facebook login lives here
 IG_UPLOAD = "https://rupload.facebook.com/ig-api-upload/v21.0"
@@ -34,6 +35,7 @@ IG_SCOPES = "instagram_business_basic,instagram_business_content_publish"
 TT = "https://open.tiktokapis.com/v2"
 TT_SCOPES = "user.info.basic,video.publish"
 PLATFORM_NAMES = {"youtube": "YouTube", "instagram": "Instagram", "tiktok": "TikTok"}
+ALL_PLATFORM_NAMES = {**PLATFORM_NAMES, "gdrive": "Google Drive"}
 
 
 def _dir() -> Path:
@@ -110,6 +112,7 @@ APPS = {"google": ("Client ID", "Client secret", "GOOGLE_CLIENT_ID", "GOOGLE_CLI
         "instagram": ("Instagram app ID", "Instagram app secret", "PEAKCUT_IG_APP_ID", "PEAKCUT_IG_APP_SECRET"),
         "tiktok": ("Client key", "Client secret", "PEAKCUT_TIKTOK_CLIENT_KEY", "PEAKCUT_TIKTOK_CLIENT_SECRET")}
 APP_FOR = {"youtube": "google", "instagram": "instagram", "tiktok": "tiktok"}
+ALL_APP_FOR = {**APP_FOR, "gdrive": "google"}
 _apps_seen = {"at": None, "data": {}}
 
 
@@ -157,11 +160,11 @@ def app_open(platform: str) -> bool:
     """Is this platform's app open to everyone? Yes unless an admin unticked it: until a platform approves an app
     only its testers can sign in, so ordinary users are then not offered a Connect button that would fail; admins
     always see it to test."""
-    return bool((_apps_saved().get(APP_FOR[platform]) or {}).get("open", True))
+    return bool((_apps_saved().get(ALL_APP_FOR[platform]) or {}).get("open", True))
 
 
 def can_connect(platform: str) -> bool:
-    return all(app_keys(APP_FOR[platform]))
+    return all(app_keys(ALL_APP_FOR[platform]))
 
 
 def redirect_for(platform: str) -> str:
@@ -189,9 +192,9 @@ def apps_public() -> dict:
 
 def save_app(platform: str, cid: str, secret: str, config_id=None, opened=None) -> dict:
     """Save the server's app for a platform, from the dashboard. An empty secret keeps the saved one."""
-    if platform not in APP_FOR:
+    if platform not in ALL_APP_FOR:
         raise ValueError("Unknown platform.")
-    name = APP_FOR[platform]
+    name = ALL_APP_FOR[platform]
     cid, secret = str(cid or "").strip()[:200], str(secret or "").strip()[:300]
     old = _apps_saved().get(name) or {}
     if not cid and not secret:
@@ -237,15 +240,19 @@ def _take_state(state: str, platform: str):
 
 def connect_url(platform: str) -> str:
     """Where the Connect button sends the browser: the platform's own sign-in page."""
-    if platform not in APP_FOR:
+    if platform not in ALL_APP_FOR:
         raise ValueError("Unknown platform.")
     if not can_connect(platform):
-        raise ValueError(f"Connecting {PLATFORM_NAMES[platform]} isn't set up on this server yet.")
-    cid, _ = app_keys(APP_FOR[platform])
+        raise ValueError(f"Connecting {ALL_PLATFORM_NAMES[platform]} isn't set up on this server yet.")
+    cid, _ = app_keys(ALL_APP_FOR[platform])
     state, redirect = _new_state(platform), redirect_for(platform)
     if platform == "youtube":
         return "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode({
             "client_id": cid, "redirect_uri": redirect, "response_type": "code", "scope": YT_SCOPES,
+            "access_type": "offline", "prompt": "consent", "state": state})
+    if platform == "gdrive":
+        return "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode({
+            "client_id": cid, "redirect_uri": redirect, "response_type": "code", "scope": GD_SCOPES,
             "access_type": "offline", "prompt": "consent", "state": state})
     if platform == "instagram" and ig_config():
         # exactly the login link Meta's dashboard gives for an "Instagram Login Compatible" configuration: the page
@@ -266,7 +273,7 @@ def connect_finish(platform: str, code: str, state: str) -> dict:
     code = (code or "").split("#")[0]           # Instagram adds "#_" to the code
     if not code:
         raise ValueError("The platform did not send a sign-in code. Try again.")
-    return {"youtube": _youtube_finish, "instagram": _instagram_finish, "tiktok": _tiktok_finish}[platform](code)
+    return {"youtube": _youtube_finish, "gdrive": _gdrive_finish, "instagram": _instagram_finish, "tiktok": _tiktok_finish}[platform](code)
 
 
 # ------------------------------------------------------------------ links the platforms can fetch a clip from
@@ -348,7 +355,7 @@ def public_settings() -> dict:
 
 # ------------------------------------------------------------------ accounts
 def _all() -> list:
-    return [a for a in _read("accounts.json", []) if a.get("platform") in PLATFORM_NAMES]
+    return [a for a in _read("accounts.json", []) if a.get("platform") in ALL_PLATFORM_NAMES]
 
 
 def get(aid):
@@ -356,7 +363,7 @@ def get(aid):
 
 
 def list_accounts() -> list:
-    return [{"id": a["id"], "platform": a["platform"], "label": PLATFORM_NAMES[a["platform"]], "name": a["name"],
+    return [{"id": a["id"], "platform": a["platform"], "label": ALL_PLATFORM_NAMES[a["platform"]], "name": a["name"],
              "added": a["added"], "detail": a.get("detail", ""), "picture": a.get("picture", ""),
              "expired": bool(a.get("expires") and a["expires"] < time.time())} for a in _all()]
 
@@ -389,7 +396,7 @@ def _youtube_finish(code: str) -> dict:
         "code": code, "client_id": cid, "client_secret": secret,
         "redirect_uri": redirect_for("youtube"), "grant_type": "authorization_code"}, timeout=30), "Google sign-in").json()
     if "refresh_token" not in tok:
-        raise ValueError("Google did not return a long-lived sign-in. Remove PeakCut's access in your Google account and connect again.")
+        raise ValueError("Google did not return a long-lived sign-in. Remove KLYP STUDIO's access in your Google account and connect again.")
     ch = _check(httpx.get("https://www.googleapis.com/youtube/v3/channels", params={"part": "snippet", "mine": "true"},
                           headers={"Authorization": f"Bearer {tok['access_token']}"}, timeout=30), "Reading the channel").json()
     if not ch.get("items"):
@@ -413,6 +420,80 @@ def _yt_token(acc) -> str:
     acc.update(access_token=tok["access_token"], expires=time.time() + tok.get("expires_in", 3600) - 60)
     _put(acc)
     return acc["access_token"]
+
+
+# ------------------------------------------------------------------ Google Drive (Read-only private video import)
+def _google_token_url() -> str:
+    return (config.env("PEAKCUT_GOOGLE_OAUTH_TOKEN_URL") or "https://oauth2.googleapis.com/token").strip()
+
+
+def gdrive_ready() -> bool:
+    return can_connect("gdrive")
+
+
+def _gdrive_finish(code: str) -> dict:
+    from . import gdrive
+    cid, secret = app_keys("google")
+    tok = _check(httpx.post(_google_token_url(), data={
+        "code": code, "client_id": cid, "client_secret": secret,
+        "redirect_uri": redirect_for("gdrive"), "grant_type": "authorization_code"}, timeout=30), "Google Drive sign-in").json()
+    if "refresh_token" not in tok:
+        raise ValueError("Google did not return a long-lived Drive sign-in. Remove KLYP STUDIO's access in your Google account and connect again.")
+    about = _check(httpx.get(f"{gdrive.api_base()}/about", params={"fields": "user(displayName,emailAddress,photoLink)"},
+                             headers={"Authorization": f"Bearer {tok['access_token']}"}, timeout=30), "Reading Google Drive account").json()
+    u = about.get("user") or {}
+    email = str(u.get("emailAddress") or "").strip()
+    display = str(u.get("displayName") or email or "Google Drive").strip()
+    uid_key = hashlib.sha256((email or display).lower().encode("utf-8")).hexdigest()[:12]
+    acc = {
+        "id": f"gd_{uid_key}",
+        "platform": "gdrive",
+        "name": display,
+        "detail": email,
+        "picture": str(u.get("photoLink") or ""),
+        "added": time.time(),
+        "refresh_token": tok["refresh_token"],
+        "access_token": tok["access_token"],
+        "expires": time.time() + tok.get("expires_in", 3600) - 60,
+    }
+    _put(acc)
+    return acc
+
+
+def gdrive_access_token(force_refresh: bool = False) -> str | None:
+    """Return a valid Bearer access token for the active user's connected Google Drive account, or None."""
+    accs = [a for a in _all() if a.get("platform") == "gdrive"]
+    if not accs:
+        return None
+    acc = accs[0]
+    if not force_refresh and acc.get("access_token") and acc.get("expires", 0) > time.time():
+        return acc["access_token"]
+    refresh = acc.get("refresh_token") or ""
+    if not refresh:
+        return None
+    cid, secret = app_keys("google")
+    if not (cid and secret):
+        return None
+    try:
+        tok = _check(httpx.post(_google_token_url(), data={
+            "client_id": cid, "client_secret": secret,
+            "refresh_token": refresh, "grant_type": "refresh_token"}, timeout=30), "Refreshing Google Drive sign-in").json()
+    except Exception:
+        return None
+    acc.update(access_token=tok["access_token"], expires=time.time() + int(tok.get("expires_in", 3600)) - 60)
+    if tok.get("refresh_token"):
+        acc["refresh_token"] = tok["refresh_token"]
+    _put(acc)
+    return acc["access_token"]
+
+
+def gdrive_status() -> dict:
+    mine = [a for a in list_accounts() if a.get("platform") == "gdrive"]
+    return {
+        "connected": bool(mine),
+        "oauth_configured": gdrive_ready(),
+        "accounts": mine,
+    }
 
 
 def youtube_upload(acc, path: Path, title: str, description: str, tags: list, privacy: str):
@@ -612,7 +693,7 @@ def meta_user(signed_request: str) -> str:
 
 
 def forget_facebook_user(fb_user: str) -> int:
-    """Remove every Instagram account connected by this Facebook person, for whoever in PeakCut connected it."""
+    """Remove every Instagram account connected by this Facebook person, for whoever in KLYP STUDIO connected it."""
     if not fb_user:
         return 0
     n = 0
@@ -641,7 +722,7 @@ def _instagram_finish(code: str) -> dict:
     if isinstance(short.get("data"), list) and short["data"]:
         short = short["data"][0]
     if "instagram_business_content_publish" not in str(short.get("permissions", "instagram_business_content_publish")):
-        raise ValueError("PeakCut needs permission to publish. Connect again and leave every box ticked.")
+        raise ValueError("KLYP STUDIO needs permission to publish. Connect again and leave every box ticked.")
     long = _check(httpx.get(f"{IG}/access_token", params={"grant_type": "ig_exchange_token", "client_secret": secret,
                                                          "access_token": short["access_token"]}, timeout=30),
                   "Keeping the Instagram sign-in").json()
@@ -674,7 +755,7 @@ def _ig_host(acc) -> str:
 
 def _ig_token(acc) -> str:
     if acc.get("api") == "facebook":
-        if time.time() - acc.get("token_time", 0) > 7 * 86400:      # renewed weekly, so it never lapses while PeakCut is used
+        if time.time() - acc.get("token_time", 0) > 7 * 86400:      # renewed weekly, so it never lapses while KLYP STUDIO is used
             try:
                 acc.update(token=_fb_long(acc["token"]), token_time=time.time())
                 _put(acc)
@@ -771,7 +852,7 @@ def _tt_tokens(form: dict) -> dict:
 def _tiktok_finish(code: str) -> dict:
     tok = _tt_tokens({"code": code, "grant_type": "authorization_code", "redirect_uri": redirect_for("tiktok")})
     if "video.publish" not in str(tok.get("scope", "")):
-        raise ValueError("PeakCut needs permission to post videos. Connect again and allow posting.")
+        raise ValueError("KLYP STUDIO needs permission to post videos. Connect again and allow posting.")
     acc = {"id": f"tt_{tok['open_id']}", "platform": "tiktok", "name": "TikTok account", "added": time.time(),
            "open_id": tok["open_id"], "access_token": tok["access_token"], "refresh_token": tok["refresh_token"],
            "expires": time.time() + int(tok.get("expires_in", 7200)) - 120}
@@ -805,7 +886,7 @@ def _tiktok_creator(acc) -> dict:
     return _tt_post(acc, "/post/publish/creator_info/query/", {}, "Reading the TikTok account")
 
 
-# PeakCut's visibility setting -> what TikTok calls it, best first
+# KLYP STUDIO's visibility setting -> what TikTok calls it, best first
 TT_PRIVACY = {"public": ["PUBLIC_TO_EVERYONE", "FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS"],
               "unlisted": ["MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR"], "private": ["SELF_ONLY"]}
 

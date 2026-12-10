@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>PULLR Admin</title>
+<title>KLYP STUDIO Admin</title>
 <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script>(function(){try{var t=localStorage.getItem('pullr_theme')||localStorage.getItem('peakcut_theme')||'dark';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="/assets/liquid-glass.css?v=20261210">
 <style>
 :root{
   --brand:#0066cc;--brand-press:#0071e3;--brand-ink:#1d1d1f;--on-brand:#ffffff;--brand-soft:rgba(0, 102, 204, 0.10);--brand-line:rgba(0, 102, 204, 0.30);--brand-deep:#0066cc;
@@ -201,12 +203,17 @@ dialog::backdrop{background:rgba(14,12,11,.42)}
 .fbmsg{white-space:pre-wrap;color:var(--text);line-height:1.6;margin:0 0 10px}
 .fbctx{font-size:12px;color:var(--dim);background:var(--muted);border-radius:8px;padding:8px 10px;margin:0 0 12px;overflow-wrap:anywhere}
 .pager{display:flex;align-items:center;justify-content:center;gap:12px;padding:14px 0 4px}
+html[data-theme="dark"] body{background:var(--bg);color:var(--text)}
+html[data-theme="dark"] main{background:radial-gradient(640px 420px at 85% 0%,rgba(59,158,255,0.08),transparent 65%),#06080c;border:1px solid var(--line)}
+html[data-theme="dark"] .topbar{background:var(--lg-bg-2);border-bottom-color:var(--line)}
+html[data-theme="dark"] .tile,html[data-theme="dark"] .card{background:var(--lg-bg-2);border-color:var(--lg-border-2);color:var(--text)}
+html[data-theme="dark"] .side{background:var(--lg-bg-3);border-right-color:var(--lg-border-2)}
 </style>
 </head>
 <body>
 <div class="app">
   <aside class="side" aria-label="Sidebar">
-    <div class="side-head"><img class="logo" src="/brand/logo-light.svg" alt="PULLR"></div>
+    <div class="side-head"><img class="logo" src="/brand/logo-light.svg" alt="KLYP STUDIO"></div>
     <nav class="nav" id="nav" aria-label="Admin"></nav>
     <div class="side-foot" id="foot"></div>
   </aside>
@@ -258,7 +265,7 @@ function toast(msg, kind = "") {
 }
 
 const S = {tab:"overview", data:null, me:null, q:"", filter:"all", sort:"created_at", fb:null, fbStatus:"open", fbFresh:new Set()};
-const TABS = {overview:["Overview", "home", "Sign-ups, videos and AI use across this PULLR server."],
+const TABS = {overview:["Overview", "home", "Sign-ups, videos and AI use across this KLYP STUDIO server."],
               users:["Users", "users", "Every account. Open one to see how much it uses the AI."],
               feedback:["Feedback", "chat", "Bug reports, feature ideas and other messages from users."],
               activity:["Activity", "clock", "Everything admins have done, newest first."]};
@@ -402,7 +409,7 @@ function drawFeedback() {
         ${isNew(x) ? `<span class="pill warn" style="margin-left:auto">New</span>` : x.status === "done" ? `<span class="pill ok" style="margin-left:auto">Done</span>` : ""}</div>
       <p class="fbmsg">${esc(x.message)}</p>${x.context ? `<p class="fbctx">${esc(x.context)}</p>` : ""}
       <div class="row fbacts">${x.status !== "done" ? `<button class="btn sm" data-act="fbset" data-id="${x.id}" data-s="done">${ic("check")}Done</button>` : `<button class="btn sm" data-act="fbset" data-id="${x.id}" data-s="seen">Reopen</button>`}
-        ${x.email ? `<a class="btn sm" href="mailto:${esc(x.email)}?subject=${encodeURIComponent("About your PULLR feedback")}">Reply by email</a>` : ""}
+        ${x.email ? `<a class="btn sm" href="mailto:${esc(x.email)}?subject=${encodeURIComponent("About your KLYP STUDIO feedback")}">Reply by email</a>` : ""}
         <button class="btn sm danger end" data-act="fbdrop" data-id="${x.id}">Remove</button></div></div>`).join("")
       : `<div class="card"><div class="empty"><b>Nothing here</b>${empty}</div></div>`}`;
 }
@@ -528,5 +535,6 @@ document.addEventListener("click", async e => {
   setInterval(() => { if (!$("#dlg").open && document.visibilityState === "visible") { load(); if (S.tab !== "feedback") loadFeedback(); } }, 30000);
 })();
 </script>
+<script src="/assets/motion-engine.js?v=20261210" defer></script>
 </body>
 </html>

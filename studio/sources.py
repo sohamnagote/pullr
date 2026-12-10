@@ -24,6 +24,9 @@ def normalize_url(url: str) -> str:
     m_ig = re.search(r"instagram\.com/(?:reel|reels|p)/([A-Za-z0-9_-]+)", s, re.I)
     if m_ig:
         return f"https://www.instagram.com/reel/{m_ig.group(1)}"
+    from . import gdrive
+    if gdrive.is_gdrive(s):
+        return gdrive.normalize_url(s)
     return s.split("#", 1)[0].rstrip("/")
 
 
@@ -37,6 +40,9 @@ def detect_platform(url: str) -> str:
         return "kick"
     if "instagram.com" in low:
         return "instagram"
+    from . import gdrive
+    if gdrive.is_gdrive(url):
+        return "gdrive"
     return "video" if not low.startswith("http") else "web"
 
 
@@ -52,6 +58,21 @@ def find_by_url(uid: str, url: str) -> Optional[dict]:
             )
         ).first()
     return dict(row._mapping) if row else None
+
+
+def find_by_drive_or_url(uid: str, drive_file_id: str, url: str = "") -> Optional[dict]:
+    fid = str(drive_file_id or "").strip()
+    if fid:
+        with db.engine.connect() as c:
+            row = c.execute(
+                sa.select(db.video_sources).where(
+                    db.video_sources.c.user_id == uid,
+                    db.video_sources.c.drive_file_id == fid,
+                )
+            ).first()
+            if row:
+                return dict(row._mapping)
+    return find_by_url(uid, url) if url else None
 
 
 def get_source(uid: str, sid: str) -> Optional[dict]:
@@ -93,7 +114,13 @@ def list_sources(uid: str) -> list[dict]:
                 .order_by(db.clip_batches.c.batch_num.desc())
             ).fetchall()
             d["batches"] = [dict(b._mapping) for b in batches]
-            d["file_ready"] = bool(d.get("local_file_path") and Path(d["local_file_path"]).is_file())
+            lp = d.get("local_file_path") or ""
+            d["file_ready"] = bool(lp and Path(lp).is_file())
+            if d["file_ready"] and not int(d.get("file_size_bytes") or 0):
+                try:
+                    d["file_size_bytes"] = int(Path(lp).stat().st_size)
+                except OSError:
+                    pass
             d["transcript_ready"] = bool(d.get("words_path") and Path(d["words_path"]).is_file())
             latest_jid = d["batches"][0]["job_id"] if d["batches"] else ""
             d["latest_job_id"] = latest_jid
@@ -119,10 +146,21 @@ def upsert_source(
     transcript_path: str = "",
     words_path: str = "",
     notes: str = "",
+    file_size_bytes: int = 0,
+    drive_file_id: str = "",
+    drive_modified_at: str = "",
 ) -> dict:
+    from . import gdrive
     norm = normalize_url(url)
+    if not drive_file_id and gdrive.is_gdrive(url):
+        drive_file_id = gdrive.parse_gdrive_url(url).get("file_id") or ""
+    if local_file_path and Path(local_file_path).is_file() and not file_size_bytes:
+        try:
+            file_size_bytes = int(Path(local_file_path).stat().st_size)
+        except OSError:
+            pass
     now_t = time.time()
-    existing = find_by_url(uid, norm) if norm else None
+    existing = find_by_drive_or_url(uid, drive_file_id, norm) if (norm or drive_file_id) else None
     if existing:
         patch = {"last_used_at": now_t}
         if title:
@@ -133,6 +171,14 @@ def upsert_source(
             patch["thumbnail_url"] = str(thumbnail_url)[:600]
         if local_file_path and Path(local_file_path).is_file():
             patch["local_file_path"] = str(local_file_path)
+            patch["original_deleted"] = False
+            patch["original_deleted_at"] = None
+        if file_size_bytes and int(file_size_bytes) > 0:
+            patch["file_size_bytes"] = int(file_size_bytes)
+        if drive_file_id:
+            patch["drive_file_id"] = str(drive_file_id)[:140]
+        if drive_modified_at:
+            patch["drive_modified_at"] = str(drive_modified_at)[:64]
         if duration and float(duration) > 0:
             patch["duration"] = float(duration)
         if transcript_path and Path(transcript_path).is_file():
@@ -165,6 +211,16 @@ def upsert_source(
         "last_used_at": now_t,
         "clip_count": 0,
         "notes": str(notes or ""),
+        "file_size_bytes": int(file_size_bytes or 0),
+        "original_deleted": False,
+        "keep_forever": False,
+        "exclude_auto_delete": False,
+        "retention_policy": "inherit",
+        "retention_anchor": "",
+        "retention_custom_value": 0,
+        "retention_custom_unit": "days",
+        "drive_file_id": str(drive_file_id or "")[:140],
+        "drive_modified_at": str(drive_modified_at or "")[:64],
     }
     with db.engine.begin() as c:
         c.execute(db.video_sources.insert().values(**vals))

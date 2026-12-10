@@ -1,4 +1,4 @@
-"""PeakCut web server. Run with:  python -m studio.server
+"""KLYP STUDIO web server. Run with:  python -m studio.server
 
 Public pages:  /  /login  /signup          The app:  /app  (signed-in users only)
 Everything under /api, /media and /oauth needs a session, except /api/auth/* and /api/public."""
@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import math
 import os
 import re
 import shutil
@@ -38,7 +39,7 @@ def _quiet(fn):
         print(f"  {e}", flush=True)
 
 
-app = FastAPI(title="PULLR", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="KLYP STUDIO", docs_url=None, redoc_url=None, openapi_url=None)
 WEB = config.ROOT / "web"
 OPEN = ("/api/auth/", "/pub/", "/api/public", "/api/mobile/pair/redeem", "/api/app/shutdown", "/auth/google/", "/auth/verify", "/brand/", "/assets/", "/webhooks/meta/", "/healthz", "/favicon.ico", "/robots.txt", "/sitemap.xml", "/manifest.json", "/manifest.webmanifest")
 PAGES = {"/": "landing.html", "/login": "auth.html", "/signup": "auth.html", "/reset": "reset.html",
@@ -46,7 +47,7 @@ PAGES = {"/": "landing.html", "/login": "auth.html", "/signup": "auth.html", "/r
          "/data-deletion": "legal.html"}
 VIDEO_TYPES = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".ts", ".flv"}
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-       "font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; "
+       "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "
        "frame-src https://player.twitch.tv https://www.youtube-nocookie.com https://player.kick.com; "
        "frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com")
 
@@ -91,7 +92,7 @@ def _tell_release():
         with db.engine.connect() as c:
             ids = [r[0] for r in c.execute(sa.select(db.users.c.id).where(db.users.c.disabled == sa.false(), db.users.c.created_at < STARTED))]
         for uid in ids:
-            notices.add(uid, "update", "PeakCut has been updated", "Tap to see what's new.", "/whats-new", ref="release:" + config.RELEASE)
+            notices.add(uid, "update", "KLYP STUDIO has been updated", "Tap to see what's new.", "/whats-new", ref="release:" + config.RELEASE)
     except Exception:  # noqa: BLE001
         traceback.print_exc()
 
@@ -124,21 +125,33 @@ def _startup():
     jobs.start()
     live.start()
     posting.start()
-    updates.start(idle=_nothing_running)   # looks for a newer PeakCut every minute, in the background
-    discover.warm_up()
+    from . import storage as _storage
+    _storage.start_scheduler()
+    updates.start(idle=_nothing_running)   # looks for a newer KLYP STUDIO every minute, in the background
+    import sys as _sys_mod
+    if ("unittest" not in _sys_mod.modules and "pytest" not in _sys_mod.modules) or config.env("PEAKCUT_WARMUP", "0") == "1":
+        discover.warm_up()
     def _warm_gpu():
         try:
             from . import engine_transcribe, performance
             caps = performance.probe_capabilities()
-            print(f"  [PULLR] GPU/CUDA: ready={caps.get('cuda_ready')} | encoder={caps.get('active_video_encoder')} | {caps.get('cuda_reason')}", flush=True)
+            print(f"  [KLYP STUDIO] GPU/CUDA: ready={caps.get('cuda_ready')} | encoder={caps.get('active_video_encoder')} | {caps.get('cuda_reason')}", flush=True)
+            if config.env("PEAKCUT_FETCH_MODEL", "1") == "0":
+                return
+            if ("unittest" in _sys_mod.modules or "pytest" in _sys_mod.modules) and config.env("PEAKCUT_WARMUP", "0") != "1":
+                return
             cfg = engine_transcribe.get_transcription_settings()
             if cfg.get("engine", "whisper").lower() == "whisper" and performance.mode() not in ("battery_saver", "efficiency"):
-                if caps.get("cuda_ready"):
-                    engine_transcribe.get_whisper_model(cfg.get("model_size", "base"), cfg.get("compute_type", "int8"))
+                eff_sz = engine_transcribe.resolve_best_model_size(cfg.get("model_size", "auto"))
+                if caps.get("cuda_ready") and engine_transcribe._whisper_model_dirs(eff_sz):
+                    engine_transcribe.get_whisper_model(
+                        cfg.get("model_size", "auto"),
+                        cfg.get("compute_type", "int8_float16"),
+                    )
         except Exception as e:
             diagnostics.record_error(endpoint="startup", method="INTERNAL", err=e, stage="gpu_warmup")
     threading.Thread(target=_warm_gpu, daemon=True, name="gpu_warmup").start()
-    print(f"  [PULLR] Backend initialized | Data: {config.DATA_DIR} | Ready on {config.PUBLIC_URL}", flush=True)
+    print(f"  [KLYP STUDIO] Backend initialized | Data: {config.DATA_DIR} | Ready on {config.PUBLIC_URL}", flush=True)
 
 
 # ================================================================ the gate: who is asking, and are they allowed
@@ -224,7 +237,7 @@ class Gate:
             # must have been asked for by its real address (a number, "localhost", or the address in settings),
             # so another website cannot reach it through a made-up name that points at this machine.
             if not _own_address(req.headers.get("host", "")):
-                return await deny(403, "Open PeakCut by its own address.")
+                return await deny(403, "Open KLYP STUDIO by its own address.")
             if path == "/" or path == "/reset" or path.startswith("/auth/"):
                 return await deny(303, "", redirect="/app")
             if path.startswith("/api/auth/") and path != "/api/auth/me":
@@ -379,7 +392,7 @@ def _from_cdn(addr: str) -> bool:
     return any(ip in n for n in _CDN_RANGES)
 
 
-# Private and local addresses: the only places a reverse proxy in front of PeakCut can sit.
+# Private and local addresses: the only places a reverse proxy in front of KLYP STUDIO can sit.
 _PROXY_CIDRS = ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16",
                 "::1/128", "fc00::/7", "fe80::/10")
 _PROXY_RANGES = [ipaddress.ip_network(r) for r in _PROXY_CIDRS]
@@ -428,7 +441,7 @@ def _ip(request: Request) -> str:
 
 
 def _from_here(req, must_say=False) -> bool:
-    """Did this change come from PeakCut's own page, and not from another website?
+    """Did this change come from KLYP STUDIO's own page, and not from another website?
 
     The browser's own answer is trusted first: it marks every request "same-origin" or not, and a web page cannot
     fake that mark. Comparing the page's address with the address the request arrived at is only the fallback,
@@ -443,7 +456,7 @@ def _from_here(req, must_say=False) -> bool:
 
 
 def _own_address(host: str) -> bool:
-    """Is this the address PeakCut is really reached by? A number (127.0.0.1, 192.168.1.20), "localhost", or the
+    """Is this the address KLYP STUDIO is really reached by? A number (127.0.0.1, 192.168.1.20), "localhost", or the
     host in PEAKCUT_PUBLIC_URL."""
     import ipaddress
     name = host.strip().lower()
@@ -534,10 +547,10 @@ def reset_page():
 
 
 LEGAL = {
-    "privacy": ("Privacy Policy", "How PeakCut collects, uses and protects your data, including Google user data, cookies and your privacy rights."),
-    "terms": ("Terms of Service", "The terms for using PeakCut, the AI clipping tool for streams and videos: accounts, availability and liability."),
-    "acceptable-use": ("Acceptable Use Policy", "What you may and may not do with PeakCut, the AI stream clipping tool."),
-    "data-deletion": ("Data deletion", "How to remove your connected accounts and delete your PeakCut data."),
+    "privacy": ("Privacy Policy", "How KLYP STUDIO collects, uses and protects your data, including Google user data, cookies and your privacy rights."),
+    "terms": ("Terms of Service", "The terms for using KLYP STUDIO, the AI clipping tool for streams and videos: accounts, availability and liability."),
+    "acceptable-use": ("Acceptable Use Policy", "What you may and may not do with KLYP STUDIO, the AI stream clipping tool."),
+    "data-deletion": ("Data deletion", "How to remove your connected accounts and delete your KLYP STUDIO data."),
 }
 
 
@@ -553,9 +566,9 @@ def legal_page(request: Request):
     contact = config.CONTACT_EMAIL
     who = (f'<a href="mailto:{_h.escape(contact)}">{_h.escape(contact)}</a>' if contact
            else "the contact details on our website")
-    name = _h.escape(config.LEGAL_NAME or "PeakCut")
+    name = _h.escape(config.LEGAL_NAME or "KLYP STUDIO")
     law = (f"the laws of {_h.escape(config.LEGAL_COUNTRY)}" if config.LEGAL_COUNTRY
-           else "the laws of the country where PeakCut's operator is established")
+           else "the laws of the country where KLYP STUDIO's operator is established")
     out = (_LEGAL_HTML or (WEB / "legal.html").read_text(encoding="utf-8"))
     for k, v in {"{{CONTACT}}": who, "{{PAGE}}": page, "{{PAGE_PATH}}": page, "{{SITE}}": _h.escape(config.PUBLIC_URL),
                  "{{NAME}}": name, "{{LAW}}": law, "{{TITLE}}": title, "{{DESC}}": desc, "{{EXPIRY}}": ""}.items():
@@ -626,11 +639,11 @@ def healthz(request: Request, after_alert: int = 0):
         from . import notices
         busy = [j for j in jobs.all_jobs() if j["status"] in ("queued", "running")]
         alert_seq, alert_items = notices.poll_desktop(after_alert)
-        return {"ok": True, "app": "pullr", "state": "Running", "pid": os.getpid(), "port": config.PORT,
+        return {"ok": True, "app": "klyp-studio", "state": "Running", "pid": os.getpid(), "port": config.PORT,
                 "live": len(live.active()), "videos": len(busy),
                 "clips_waiting": sum(1 for j in jobs.all_jobs() for k in j.get("clips", []) if k.get("status") in ("queued", "rendering")),
                 "alert_seq": alert_seq, "alerts": alert_items}
-    return {"ok": True, "app": "pullr", "state": "Running"}
+    return {"ok": True, "app": "klyp-studio", "state": "Running"}
 
 
 @app.get("/api/diagnostics")
@@ -645,7 +658,7 @@ def api_diagnostics_errors(limit: int = 25):
 
 @app.post("/api/app/shutdown")
 def app_shutdown(request: Request):
-    """Graceful localhost-only shutdown endpoint for the PULLR Windows desktop launcher."""
+    """Graceful localhost-only shutdown endpoint for the KLYP STUDIO Windows desktop launcher."""
     if not (request.client and request.client.host in ("127.0.0.1", "::1") and not request.headers.get("x-forwarded-for")):
         raise HTTPException(403, "Localhost only")
     expected = os.environ.get("PULLR_CONTROL_TOKEN", "").strip()
@@ -674,9 +687,10 @@ def brand(name: str):
 
 @app.get("/assets/{name}")
 def asset(name: str):
-    if not re.fullmatch(r"[\w\-]+\.js", name) or not (WEB / name).is_file():
+    if not re.fullmatch(r"[\w\-]+\.(js|css)", name) or not (WEB / name).is_file():
         raise HTTPException(404)
-    return FileResponse(WEB / name, media_type="text/javascript", headers={"Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"})
+    mt = "text/css; charset=utf-8" if name.endswith(".css") else "text/javascript; charset=utf-8"
+    return FileResponse(WEB / name, media_type=mt, headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
 @app.get("/favicon.ico")
@@ -846,7 +860,7 @@ def status(request: Request):
     me_ = _me(request)
     return {"user": auth.public(me_), "update": updates.latest() if (me_.is_admin and updates.ON) else None, "updater": updates.state() if (me_.is_admin and updates.ON and updates.latest()) else None, "accounts": config.ACCOUNTS, "disk_full": load.disk_full(), "no_ffmpeg": bool(_tools.missing()), "links": {"repo": config.REPO_URL, "follow": ""}, "ai": usage.brief(), "unread": notices.unread(),
             "tour": False, "ask_rating": False, "performance_mode": performance.mode(),
-            "youtube": accounts.youtube_ready(), "connect": {p: accounts.can_connect(p) and (accounts.app_open(p) or bool(getattr(me_, "is_admin", False))) for p in accounts.PLATFORM_NAMES}, "open": {p: accounts.can_connect(p) and accounts.app_open(p) for p in accounts.PLATFORM_NAMES}, "max_upload_mb": config.MAX_UPLOAD_MB, "upload_part_mb": config.UPLOAD_PART_MB, "max_batch": config.MAX_ACTIVE_JOBS_PER_USER,
+            "youtube": accounts.youtube_ready(), "connect": {p: accounts.can_connect(p) and (accounts.app_open(p) or bool(getattr(me_, "is_admin", False))) for p in accounts.PLATFORM_NAMES}, "gdrive_connect": accounts.can_connect("gdrive") and (accounts.app_open("gdrive") or bool(getattr(me_, "is_admin", False))), "open": {p: accounts.can_connect(p) and accounts.app_open(p) for p in accounts.PLATFORM_NAMES}, "max_upload_mb": config.MAX_UPLOAD_MB, "upload_part_mb": config.UPLOAD_PART_MB, "max_batch": config.MAX_ACTIVE_JOBS_PER_USER,
             "styles": {k: v["label"] for k, v in render.STYLES.items()}, "layouts": render.LAYOUTS, "speech": _speech_brief(),
             "cap_langs": brain.CAP_LANGS,
             "waiting_posts": posting.waiting(), "posted_posts": posting.posted(), "release": config.RELEASE}
@@ -1033,7 +1047,7 @@ def get_job(jid: str):
 def link_preview(request: Request, url: str = ""):
     url = url.strip()[:500]
     if not media.site_allowed(url):
-        raise HTTPException(400, "Paste a full link to a YouTube, Twitch or Kick video.")
+        raise HTTPException(400, "Paste a full link to a YouTube, Twitch, Kick, or Google Drive video.")
     try:
         auth.throttle(f"preview:{_me(request).id}", 12, 60)
     except auth.AuthError:
@@ -1066,26 +1080,30 @@ def create_from_link(body: dict = Body(...)):
     _throttle("newjob:" + ctx.uid(), 30, 600)
     url = str(body.get("url", "")).strip()[:500]
     if not media.site_allowed(url):
-        raise HTTPException(400, "Paste a full link to a YouTube, Twitch or Kick video.")
+        raise HTTPException(400, "Paste a full link to a YouTube, Twitch, Kick, or Google Drive video.")
     # even while YouTube is refusing us the video is queued: if it can't be fetched, its row offers the one-click
     # download and upload instead of an error
     creator = str(body.get("creator") or "") or None
     if creator and not creators.get(creator):
         raise HTTPException(404, "No such streamer")
     try:
+        from . import sources as _sources
+        canon_url = _sources.normalize_url(url) if media.is_gdrive(url) else url
         with _create_lock:
             existing = next(
                 (j for j in jobs.list_jobs()
                  if j.get("status") in ("queued", "running")
                  and (j.get("source") or {}).get("type") == "url"
-                 and (j.get("source") or {}).get("url") == url
+                 and ((j.get("source") or {}).get("url") == url or (
+                     media.is_gdrive(url) and _sources.normalize_url((j.get("source") or {}).get("url")) == canon_url
+                 ))
                  and (j.get("creator") or None) == creator),
                 None,
             )
             if existing:
                 return jobs.public(existing)
             _job_slots()
-            job = jobs.create({"type": "url", "url": url, "name": url}, body.get("options") or {}, creator=creator)
+            job = jobs.create({"type": "url", "url": canon_url if media.is_gdrive(url) else url, "name": url}, body.get("options") or {}, creator=creator)
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e) if isinstance(e, ValueError) else "Those options aren't valid.")
     seen = media._PREVIEWS.get(url)  # already looked up while the user was typing: show it straight away
@@ -1572,6 +1590,10 @@ def media_file(jid: str, name: str, download: int = 0):
         raise HTTPException(404)
     job = _job_or_404(jid)
     f = Path(job["dir"]) / "clips" / name
+    if not f.is_file() and name.endswith(".jpg"):
+        alt = Path(job["dir"]) / name
+        if alt.is_file():
+            f = alt
     if not f.is_file():
         raise HTTPException(404)
     save_as = name
@@ -1595,7 +1617,7 @@ def _channel_ok(body: dict):
             raise HTTPException(400, f"That link isn't a {plat.title()} channel.")
         links.append(url)
     for ch in links:
-        if ch and not media.site_allowed(live.normalize(ch)):
+        if ch and not media.site_allowed(live.normalize(ch), allow_gdrive=False):
             raise HTTPException(400, "Channel links must be from YouTube, Twitch or Kick.")
 
 
@@ -1605,7 +1627,7 @@ def email_preview(request: Request, kind: str = "verify"):
     from . import mailer
     _admin(request)
     if kind == "reset":
-        page = mailer.preview("Reset your password", "Someone asked to reset the password for this PeakCut account. If that was you, choose a new one below.",
+        page = mailer.preview("Reset your password", "Someone asked to reset the password for this KLYP STUDIO account. If that was you, choose a new one below.",
                               "Choose a new password", config.PUBLIC_URL + "/reset?t=example",
                               "The link works for one hour. If you didn't ask for this, ignore this email and your password stays the same.")
     else:
@@ -1620,9 +1642,9 @@ def test_email(request: Request):
     me_ = _admin(request)
     if not mailer.ready():
         raise HTTPException(400, "No email service is set up yet. Add the PEAKCUT_SMTP settings to .env first.")
-    mailer.send(me_.email, "PeakCut test email", "Your emails are working",
-                "This is a test from your PeakCut server. Account emails like this one will now reach people.",
-                "Open PeakCut", config.PUBLIC_URL + "/app", "You can ignore this message.")
+    mailer.send(me_.email, "KLYP STUDIO test email", "Your emails are working",
+                "This is a test from your KLYP STUDIO server. Account emails like this one will now reach people.",
+                "Open KLYP STUDIO", config.PUBLIC_URL + "/app", "You can ignore this message.")
     return {"sent_to": me_.email}
 
 
@@ -1704,7 +1726,7 @@ def my_photo(request: Request):
 @app.get("/api/channel-preview")
 def channel_preview(request: Request, url: str = ""):
     url = url.strip()[:300]
-    if not url or not media.site_allowed(live.normalize(url)):
+    if not url or not media.site_allowed(live.normalize(url), allow_gdrive=False):
         raise HTTPException(400, "Paste a YouTube, Twitch or Kick channel link.")
     try:
         auth.throttle(f"chanprev:{_me(request).id}", 12, 60)
@@ -2595,7 +2617,7 @@ def gemini_dashboard_get(request: Request):
 def _speech_lang(lang: str) -> str:
     from . import fetch_model
     if not fetch_model.known(lang):
-        raise HTTPException(400, "PeakCut has no speech model for that language.")
+        raise HTTPException(400, "KLYP STUDIO has no speech model for that language.")
     return lang
 
 
@@ -2673,7 +2695,7 @@ def speech_remove(request: Request, lang: str):
 @app.post("/webhooks/meta/deauthorize")
 @app.post("/webhooks/meta/data-deletion")
 async def meta_removal(request: Request):
-    """Meta calls this when someone removes PeakCut in Facebook, or asks for their data to be deleted: their
+    """Meta calls this when someone removes KLYP STUDIO in Facebook, or asks for their data to be deleted: their
     connected Instagram accounts are removed here, and a page tells them it was done."""
     form = await request.form()
     try:
@@ -2725,12 +2747,17 @@ def _back(**q):
     return RedirectResponse("/app/settings/apps?" + _ue(q), 303)
 
 
+@app.get("/api/gdrive/status")
+def gdrive_connect_status():
+    return accounts.gdrive_status()
+
+
 @app.get("/oauth/{platform}/start")
 def connect_start(request: Request, platform: str):
-    if platform not in accounts.PLATFORM_NAMES:
+    if platform not in accounts.ALL_PLATFORM_NAMES:
         raise HTTPException(404)
     if not accounts.app_open(platform) and not getattr(_me(request), "is_admin", False):
-        return _back(connect_error=f"Connecting {accounts.PLATFORM_NAMES[platform]} isn't open to everyone here yet. An admin can open it in Settings, Connected apps.")
+        return _back(connect_error=f"Connecting {accounts.ALL_PLATFORM_NAMES[platform]} isn't open to everyone here yet. An admin can open it in Settings, Connected apps.")
     try:
         return RedirectResponse(accounts.connect_url(platform), 303)
     except ValueError as e:
@@ -2740,9 +2767,9 @@ def connect_start(request: Request, platform: str):
 @app.get("/oauth/{platform}/callback")
 def connect_callback(platform: str, code: str = "", state: str = "", error: str = "", error_description: str = "",
                      error_reason: str = ""):
-    if platform not in accounts.PLATFORM_NAMES:
+    if platform not in accounts.ALL_PLATFORM_NAMES:
         raise HTTPException(404)
-    name = accounts.PLATFORM_NAMES[platform]
+    name = accounts.ALL_PLATFORM_NAMES[platform]
     if error or not code:
         why = "you cancelled" if error in ("access_denied",) or error_reason == "user_denied" else (error_description or error or "no sign-in code came back")
         return _back(connect_error=f"{name} was not connected: {why[:160]}.")
@@ -2757,7 +2784,7 @@ def connect_callback(platform: str, code: str = "", state: str = "", error: str 
             # a setting of the server's own app (the platform's API is switched off for it), not something the user can fix
             print(f"{name} connect refused, its API is off for this app: {raw[:300]}", flush=True)
             return _back(connect_error=f"{name} posting isn't switched on for this server's {name} app yet. "
-                                       "Whoever runs PeakCut needs to turn its API on in the platform's developer console.")
+                                       "Whoever runs KLYP STUDIO needs to turn its API on in the platform's developer console.")
         return _back(connect_error=f"{name} was not connected: {safe.friendly(e, 420)}")
     return _back(connected=platform, name=acc["name"])
 
@@ -2777,9 +2804,9 @@ def public_clip(token: str):
     return FileResponse(f, media_type="video/mp4", headers={"Cache-Control": "private, no-store"})
 
 
-# ---------------------------------------------------------------- where PeakCut keeps everything (Settings, Storage)
+# ---------------------------------------------------------------- where KLYP STUDIO keeps everything (Settings, Storage)
 def _on_this_computer(request: Request) -> bool:
-    """Is the person sitting at the computer PeakCut runs on? Only then can a folder window be opened for them."""
+    """Is the person sitting at the computer KLYP STUDIO runs on? Only then can a folder window be opened for them."""
     host = request.client.host if request.client else ""
     return host in ("127.0.0.1", "::1", "localhost") and not config.env("PEAKCUT_TRUST_PROXY")
 
@@ -2803,7 +2830,7 @@ def storage_open(request: Request):
     from . import storage
     _admin(request)
     if not _on_this_computer(request):
-        raise HTTPException(400, "The folder can only be opened on the computer PeakCut runs on.")
+        raise HTTPException(400, "The folder can only be opened on the computer KLYP STUDIO runs on.")
     try:
         storage.open_folder()
     except OSError as e:
@@ -2816,8 +2843,59 @@ def storage_pick(request: Request):
     from . import storage
     _admin(request)
     if not _on_this_computer(request):
-        raise HTTPException(400, "Type the folder's path instead: a folder window can only be shown on the computer PeakCut runs on.")
+        raise HTTPException(400, "Type the folder's path instead: a folder window can only be shown on the computer KLYP STUDIO runs on.")
     return {"path": storage.pick_folder()}
+
+
+@app.get("/api/storage/dashboard")
+def storage_dashboard_endpoint(request: Request):
+    from . import storage
+    return storage.dashboard(ctx.uid(), local=_on_this_computer(request))
+
+
+@app.put("/api/storage/retention")
+def storage_retention_put(body: dict = Body(...)):
+    from . import storage
+    try:
+        saved = storage.save_retention_settings(body or {})
+        return {"ok": True, "retention": saved}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/storage/run-cleanup")
+def storage_run_cleanup_endpoint(body: dict = Body(default={})):
+    from . import storage
+    force = bool((body or {}).get("force", True))
+    res = storage.run_cleanup_once(uid=ctx.uid(), force=force)
+    ctx.bump()
+    return res
+
+
+@app.post("/api/storage/bulk-delete")
+def storage_bulk_delete_endpoint(body: dict = Body(...)):
+    from . import storage
+    sids = [str(x) for x in ((body or {}).get("source_ids") or []) if x]
+    mode = str((body or {}).get("mode") or "delete_original")
+    delete_clips = bool((body or {}).get("delete_clips", False))
+    confirmed = bool((body or {}).get("confirmed", False))
+    if not sids:
+        raise HTTPException(400, "Select at least one source video.")
+    if mode == "remove_completely" and not confirmed:
+        raise HTTPException(400, "Explicit confirmation is required to remove sources completely.")
+    results, reclaimed = [], 0
+    for sid in sids:
+        try:
+            if mode == "remove_completely":
+                r = storage.remove_source_completely(ctx.uid(), sid, delete_clips=delete_clips, confirmed=True)
+            else:
+                r = storage.delete_source_original(ctx.uid(), sid, mode="manual", policy_used="bulk_manual")
+            reclaimed += int(r.get("reclaimed_bytes") or 0)
+            results.append({"id": sid, "ok": True, **r})
+        except Exception as e:
+            results.append({"id": sid, "ok": False, "error": str(e)})
+    ctx.bump()
+    return {"ok": True, "reclaimed_bytes": reclaimed, "results": results}
 
 
 @app.put("/api/storage")
@@ -2961,7 +3039,7 @@ def test_alert():
         auth_problem = str(e)
     if auth_problem:
         raise HTTPException(429, auth_problem)
-    problems = alerts.send("PeakCut: test message. Alerts are working.")
+    problems = alerts.send("KLYP STUDIO: test message. Alerts are working.")
     if problems:
         raise HTTPException(400, "; ".join(problems))
     return {"ok": True}
@@ -3025,7 +3103,7 @@ def admin_delete_user(request: Request, uid: str, body: dict = Body(...)):
 
 
 # ---------------------------------------------------------------- Extended Transcription & Subtitles API
-@app.get("/api/templates")
+@app.get("/api/caption-templates")
 def list_caption_templates():
     from . import templates
     return {
@@ -3034,14 +3112,14 @@ def list_caption_templates():
     }
 
 
-@app.post("/api/templates")
+@app.post("/api/caption-templates")
 def save_caption_template(body: dict = Body(...)):
     from . import templates
     saved = templates.save_custom_template(body)
     return {"ok": True, "template": saved}
 
 
-@app.delete("/api/templates/{tid}")
+@app.delete("/api/caption-templates/{tid}")
 def delete_caption_template(tid: str):
     from . import templates
     ok = templates.delete_custom_template(tid)
@@ -3093,6 +3171,56 @@ def update_transcription_config(body: dict = Body(...)):
     from . import engine_transcribe
     saved = engine_transcribe.save_transcription_settings(body)
     return {"ok": True, "settings": saved}
+
+
+@app.get("/api/transcription/models")
+def get_transcription_models():
+    from . import engine_transcribe
+    return engine_transcribe.model_inventory()
+
+
+@app.post("/api/transcription/test")
+def test_transcription_pipeline(body: dict = Body(default={})):
+    """Run a live transcription test on an existing source/clip or synthesized speech check."""
+    import re as _re
+    import subprocess
+    import tempfile
+    import soundfile as sf
+    from . import engine_transcribe
+    ref = str((body or {}).get("sample_text") or "KLYP STUDIO transcribes every single word cleanly.").strip()[:200]
+    src_path = str((body or {}).get("source_path") or "").strip()
+    aud_f32 = None
+    with tempfile.TemporaryDirectory(prefix="pc_speech_test_") as td:
+        wav_p = Path(td) / "sample.wav"
+        if src_path and Path(src_path).is_file():
+            media.run(["ffmpeg", "-y", "-v", "error", "-t", "12", "-i", src_path, "-vn", "-ac", "1", "-ar", "16000", str(wav_p)], timeout=30)
+            aud_f32, _ = sf.read(str(wav_p), dtype="float32")
+            ref = ""
+        else:
+            # Generate real spoken English WAV via Windows System.Speech if available
+            try:
+                safe_ref = _re.sub(r"[^A-Za-z0-9 ,.?!-]", " ", ref)
+                ps = f"Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile('{str(wav_p)}'); $s.Speak('{safe_ref}'); $s.Dispose()"
+                subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True, timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                wav_16 = Path(td) / "sample_16k.wav"
+                media.run(["ffmpeg", "-y", "-v", "error", "-i", str(wav_p), "-ac", "1", "-ar", "16000", str(wav_16)], timeout=15)
+                aud_f32, _ = sf.read(str(wav_16), dtype="float32")
+            except Exception as e:
+                raise HTTPException(500, f"Could not run sample speech synthesis: {e}")
+    t0 = time.perf_counter()
+    words = engine_transcribe.transcribe_whisper(aud_f32, lang=str((body or {}).get("lang") or "auto"))
+    took = round(time.perf_counter() - t0, 3)
+    metrics = engine_transcribe.calculate_wer_cer(ref, " ".join(w["w"] for w in words)) if ref else {}
+    return {
+        "ok": True,
+        "took_sec": took,
+        "duration_sec": round(len(aud_f32) / 16000.0, 2),
+        "word_count": len(words),
+        "transcript": " ".join(w["w"] for w in words),
+        "words": words[:40],
+        "metrics": metrics,
+        "inventory": engine_transcribe.model_inventory(),
+    }
 
 
 @app.get("/api/jobs/{jid}/clips/{cid}/subtitles/{fmt}")
@@ -3405,13 +3533,113 @@ def generate_more_clips_from_source_endpoint(sid: str, body: dict = Body(default
         raise HTTPException(404 if "not found" in str(e).lower() else 400, str(e))
 
 
+@app.post("/api/sources/{sid}/delete-original")
+def delete_source_original_endpoint(sid: str):
+    from . import storage
+    try:
+        res = storage.delete_source_original(ctx.uid(), sid, mode="manual", policy_used="manual")
+        ctx.bump()
+        return res
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.post("/api/sources/{sid}/protection")
+def update_source_protection_endpoint(sid: str, body: dict = Body(default={})):
+    from . import storage
+    try:
+        updated = storage.set_source_protection(ctx.uid(), sid, body or {})
+        ctx.bump()
+        return {"ok": True, "source": updated}
+    except ValueError as e:
+        raise HTTPException(404 if "not found" in str(e).lower() else 400, str(e))
+
+
 @app.delete("/api/sources/{sid}")
-def delete_video_source(sid: str, delete_files: bool = False):
-    from . import sources
-    if not sources.delete_source(ctx.uid(), sid, delete_files=delete_files):
-        raise HTTPException(404, "Source not found")
-    ctx.bump()
-    return {"ok": True}
+def delete_video_source(sid: str, delete_files: bool = False, delete_clips: bool = False, confirmed: bool = True):
+    from . import storage
+    try:
+        if delete_clips or delete_files:
+            res = storage.remove_source_completely(ctx.uid(), sid, delete_clips=delete_clips, confirmed=confirmed)
+            ctx.bump()
+            return {"ok": True, **res}
+        from . import sources
+        if not sources.delete_source(ctx.uid(), sid, delete_files=False):
+            raise HTTPException(404, "Source not found")
+        ctx.bump()
+        return {"ok": True}
+    except ValueError as e:
+        raise HTTPException(404 if "not found" in str(e).lower() else 400, str(e))
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+
+
+# ---------------------------------------------------------------- Google Drive Folder Import
+@app.post("/api/gdrive/folder/preview")
+def gdrive_folder_preview_endpoint(body: dict = Body(default={})):
+    from . import gdrive
+    url = str((body or {}).get("url") or "").strip()[:600]
+    recursive = bool((body or {}).get("recursive", True))
+    if not url:
+        raise HTTPException(400, "Paste a Google Drive folder link.")
+    try:
+        return gdrive.list_folder(url, recursive=recursive, uid=ctx.uid())
+    except gdrive.GDriveError as e:
+        msg = str(e)
+        code = 403 if ("private" in msg.lower() or "restricted" in msg.lower() or "permission" in msg.lower()) else (
+            404 if "not found" in msg.lower() else 422
+        )
+        raise HTTPException(code, msg)
+
+
+@app.post("/api/gdrive/folder/import")
+def gdrive_folder_import_endpoint(body: dict = Body(default={})):
+    _need_verified()
+    from . import bulk
+    mode = str((body or {}).get("mode") or "import_and_clip").strip().lower()
+    if mode != "import_only":
+        _need_ai()
+    videos = (body or {}).get("videos") or (body or {}).get("items") or []
+    folder_name = str((body or {}).get("folder_name") or "Google Drive Folder")[:120]
+    raw_opts = dict((body or {}).get("options") or {})
+    if mode == "import_only":
+        raw_opts["import_only"] = True
+    if "count" in raw_opts and "max_clips" not in raw_opts:
+        raw_opts["max_clips"] = raw_opts.pop("count")
+
+    items = []
+    for v in videos:
+        act = str(v.get("action") or "import")
+        if act == "skip":
+            continue
+        items.append({
+            "raw_url": v.get("canonical_url") or v.get("url") or "",
+            "canonical_url": v.get("canonical_url") or v.get("url") or "",
+            "platform": "gdrive",
+            "title": v.get("name") or v.get("title") or "Drive Video",
+            "action": "import" if (mode == "import_only" or v.get("force_reimport") or v.get("import_state") == "modified") else act,
+            "validation_status": "Modified (Re-import)" if v.get("import_state") == "modified" else ("Already Imported" if v.get("import_state") == "already_imported" else "Ready to Import"),
+            "source_id": v.get("source_id") or "",
+            "drive_file_id": v.get("file_id") or "",
+            "modified_time": v.get("modified_time") or "",
+            "size_bytes": int(v.get("size_bytes") or 0),
+            "force_reimport": bool(v.get("force_reimport") or v.get("import_state") == "modified"),
+        })
+    try:
+        batch = bulk.create_bulk_batch(
+            ctx.uid(),
+            items=items,
+            options=raw_opts,
+            name=f"Drive: {folder_name}",
+            creator=str((body or {}).get("creator") or ""),
+            client_token=str((body or {}).get("client_token") or ""),
+        )
+        ctx.bump()
+        return {"ok": True, "batch": batch}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 # ---------------------------------------------------------------- Bulk Link Import & Batch Queue
@@ -3510,6 +3738,26 @@ def bulk_delete_batch_endpoint(bid: str, delete_jobs: int = 0):
         raise HTTPException(404, "Bulk batch not found")
     ctx.bump()
     return {"ok": True}
+
+
+@app.post("/api/bulk/batches/{bid}/items/{item_id}/retry")
+def bulk_retry_item_endpoint(bid: str, item_id: str):
+    from . import bulk
+    b = bulk.retry_item(ctx.uid(), bid, item_id)
+    if not b:
+        raise HTTPException(404, "Batch item not found")
+    ctx.bump()
+    return {"ok": True, "batch": b}
+
+
+@app.post("/api/bulk/batches/{bid}/items/{item_id}/cancel")
+def bulk_cancel_item_endpoint(bid: str, item_id: str):
+    from . import bulk
+    b = bulk.cancel_item(ctx.uid(), bid, item_id)
+    if not b:
+        raise HTTPException(404, "Batch item not found")
+    ctx.bump()
+    return {"ok": True, "batch": b}
 
 
 @app.put("/api/jobs/{jid}/clips/{cid}/social-captions")
@@ -3830,7 +4078,7 @@ def redeem_mobile_pairing_route(request: Request, body: dict = Body(...)):
         auth.throttle("pair:" + _ip(request), 12, 300)
         res = mobile.redeem_pairing(
             code_or_token=str((body or {}).get("code") or (body or {}).get("token") or ""),
-            device_name=str((body or {}).get("device_name") or "PeakCut Mobile"),
+            device_name=str((body or {}).get("device_name") or "KLYP STUDIO Mobile"),
             platform=str((body or {}).get("platform") or "android"),
         )
         return {"ok": True, **res}
@@ -3853,7 +4101,7 @@ def revoke_mobile_device_route(device_id: str):
 
 
 def _wait_for_port(seconds: int = 40):
-    """After an update the old PeakCut is still closing: wait until its address is free."""
+    """After an update the old KLYP STUDIO is still closing: wait until its address is free."""
     import socket
     until = time.time() + seconds
     while time.time() < until:
@@ -3867,6 +4115,164 @@ def _wait_for_port(seconds: int = 40):
             time.sleep(1)
         finally:
             s.close()
+
+
+# ================================================================ Offline 140+ Font Library & Editorial Social Posts API
+@app.get("/api/fonts")
+def list_font_library(category: str = "all", q: str = "", sort: str = "popular"):
+    from . import font_library
+    return font_library.list_fonts(category=category, q=q, sort=sort, uid=ctx.uid())
+
+
+@app.get("/api/fonts/pairings")
+def list_font_pairings():
+    from . import font_library
+    return {"pairings": font_library.TYPOGRAPHY_PAIRINGS}
+
+
+@app.get("/api/fonts/file/{family_id}/{filename}")
+def serve_font_file(family_id: str, filename: str):
+    from . import font_library
+    p = font_library.get_font_file_path(family_id, filename, uid=ctx.uid())
+    if not p:
+        raise HTTPException(404, "Font file not found.")
+    mt = "font/otf" if p.suffix.lower() == ".otf" else "font/ttf"
+    return FileResponse(p, media_type=mt, headers={"Cache-Control": "public, max-age=604800"})
+
+
+@app.post("/api/fonts/favorite")
+def favorite_font(body: dict = Body(...)):
+    from . import font_library
+    fam = str((body or {}).get("family") or "").strip()
+    if not fam:
+        raise HTTPException(400, "Font family is required.")
+    favs = font_library.toggle_favorite(fam, bool((body or {}).get("favorite", True)), uid=ctx.uid())
+    return {"ok": True, "favorites": favs}
+
+
+@app.post("/api/fonts/recent")
+def recent_font(body: dict = Body(...)):
+    from . import font_library
+    fam = str((body or {}).get("family") or "").strip()
+    if not fam:
+        raise HTTPException(400, "Font family is required.")
+    rec = font_library.record_recent(fam, uid=ctx.uid())
+    return {"ok": True, "recent": rec}
+
+
+@app.post("/api/fonts/upload")
+async def upload_custom_font(file: UploadFile = File(...)):
+    from . import font_library
+    if not file.filename:
+        raise HTTPException(400, "Filename required.")
+    raw = await file.read()
+    try:
+        entry = font_library.import_custom_font(file.filename, raw, uid=ctx.uid())
+        return {"ok": True, "font": entry}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/editorial/presets")
+def get_editorial_presets():
+    from . import editorial, font_library
+    return {
+        "presets": editorial.EDITORIAL_PRESETS,
+        "bg_presets": editorial.BG_PRESETS,
+        "bg_swatches": editorial.BG_SWATCHES,
+        "canvas_aspects": editorial.CANVAS_ASPECTS,
+        "media_aspects": list(editorial.MEDIA_ASPECTS.keys()),
+        "pairings": font_library.TYPOGRAPHY_PAIRINGS,
+    }
+
+
+@app.get("/api/editorial/thumb/{pid}.png")
+def editorial_template_thumb(pid: str):
+    from . import editorial, editorial_render
+    preset = editorial.EDITORIAL_BY_ID.get(pid)
+    if not preset:
+        raise HTTPException(404, "Editorial preset not found.")
+    ed = dict(preset["editorial"])
+    # Render crisp 360px-wide thumbnail fast
+    w0, h0 = ed["canvas"]["width"], ed["canvas"]["height"]
+    scale = 360 / max(1, w0)
+    from PIL import Image
+    import io
+    img, _ = editorial_render.compose_editorial(ed, uid=ctx.uid())
+    th = img.convert("RGB").resize((360, max(200, int(round(h0 * scale)))), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    th.save(buf, format="PNG")
+    return Response(buf.getvalue(), media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
+
+
+def _resolve_editorial_media(body: dict) -> tuple[Path | None, float, float]:
+    jid = str((body or {}).get("job_id") or "").strip()
+    cid = str((body or {}).get("clip_id") or "").strip()
+    mpath_raw = str((body or {}).get("media_path") or "").strip()
+    if jid and cid:
+        job, clip = _clip_or_404(jid, cid)
+        src = clip.get("src") or job.get("source_path") or ""
+        if src and Path(src).is_file():
+            return Path(src), float(clip.get("start", 0.0)), float(clip.get("end", 5.0))
+    if mpath_raw and Path(mpath_raw).is_file():
+        return Path(mpath_raw), float((body or {}).get("start", 0.0)), float((body or {}).get("end", 5.0))
+    return None, 0.0, 5.0
+
+
+@app.post("/api/editorial/preview")
+def preview_editorial_post(body: dict = Body(...)):
+    from . import editorial_render
+    ed_cfg = (body or {}).get("editorial") or body or {}
+    media_p, s0, e0 = _resolve_editorial_media(body or {})
+    at_sec = float((body or {}).get("at") if (body or {}).get("at") is not None else ((s0 + e0) / 2.0))
+    fmt = str((body or {}).get("format") or "png").lower()
+    try:
+        raw, meta = editorial_render.render_editorial_image(ed_cfg, media_path=media_p, at_sec=at_sec, uid=ctx.uid(), fmt=fmt)
+        mt = "image/jpeg" if fmt in ("jpg", "jpeg") else "image/png"
+        headers = {"Cache-Control": "no-store"}
+        if meta.get("font_warnings"):
+            headers["X-Font-Warnings"] = "; ".join(meta["font_warnings"])[:400]
+        return Response(raw, media_type=mt, headers=headers)
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/editorial/export-image")
+def export_editorial_image(body: dict = Body(...)):
+    from . import editorial_render
+    ed_cfg = (body or {}).get("editorial") or body or {}
+    media_p, s0, e0 = _resolve_editorial_media(body or {})
+    at_sec = float((body or {}).get("at") if (body or {}).get("at") is not None else ((s0 + e0) / 2.0))
+    fmt = "jpg" if str((body or {}).get("format") or "png").lower() in ("jpg", "jpeg") else "png"
+    try:
+        raw, _ = editorial_render.render_editorial_image(ed_cfg, media_path=media_p, at_sec=at_sec, uid=ctx.uid(), fmt=fmt)
+        return Response(
+            raw,
+            media_type="image/jpeg" if fmt == "jpg" else "image/png",
+            headers={"Content-Disposition": f'attachment; filename="pullr-editorial.{fmt}"'},
+        )
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/editorial/export-video")
+def export_editorial_video(body: dict = Body(...)):
+    from . import editorial_render
+    ed_cfg = (body or {}).get("editorial") or body or {}
+    media_p, s0, e0 = _resolve_editorial_media(body or {})
+    if media_p is None or not media_p.is_file():
+        raise HTTPException(400, "A video clip or source video is required for video export.")
+    out_dir = config.user_dir(ctx.uid()) / "exports"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_mp4 = out_dir / f"editorial_{int(time.time())}.mp4"
+    try:
+        res = editorial_render.render_editorial_video(
+            ed_cfg, media_p, s0, e0, out_mp4, uid=ctx.uid(),
+            export_cfg=(body or {}).get("export_quality"),
+        )
+        return FileResponse(out_mp4, media_type="video/mp4", filename="pullr-editorial.mp4", headers={"X-Export-Width": str(res["width"]), "X-Export-Height": str(res["height"])})
+    except Exception as e:
+        raise HTTPException(400, str(e))
 
 
 def _enable_console_file_tee():
@@ -3913,16 +4319,16 @@ def main():
     if os.environ.pop("PEAKCUT_RESTARTING", ""):
         _wait_for_port()
     print("============================================================", flush=True)
-    print(f"  PULLR Backend Engine | http://{config.HOST}:{config.PORT}", flush=True)
+    print(f"  KLYP STUDIO Backend Engine | http://{config.HOST}:{config.PORT}", flush=True)
     print(f"  Data Directory:      {config.DATA_DIR}", flush=True)
     print(f"  Log Directory:       {diagnostics.log_dir()}", flush=True)
-    print("  Press Ctrl+C or close PULLR window to stop safely.", flush=True)
+    print("  Press Ctrl+C or close KLYP STUDIO window to stop safely.", flush=True)
     print("============================================================", flush=True)
-    print(f"\n  PULLR is running:  {config.PUBLIC_URL}\n", flush=True)
+    print(f"\n  KLYP STUDIO is running:  {config.PUBLIC_URL}\n", flush=True)
     if not config.ACCOUNTS and (config.HTTPS or config.HOST not in ("127.0.0.1", "localhost", "::1")):
-        print("  Sign-in is off, so anyone who can reach this address can use PeakCut and its AI key.\n"
+        print("  Sign-in is off, so anyone who can reach this address can use KLYP STUDIO and its AI key.\n"
               "  On a server other people can reach, set PEAKCUT_ACCOUNTS=1 in .env.\n", flush=True)
-    # https served by PeakCut itself (PEAKCUT_SSL_CERT and PEAKCUT_SSL_KEY): Meta only accepts https sign-in return
+    # https served by KLYP STUDIO itself (PEAKCUT_SSL_CERT and PEAKCUT_SSL_KEY): Meta only accepts https sign-in return
     # addresses, so a copy without a web server in front needs it to connect Instagram. Servers usually get https
     # from the web server in front instead.
     tls = {"ssl_certfile": config.SSL_CERT, "ssl_keyfile": config.SSL_KEY} if config.SSL_CERT and config.SSL_KEY else {}

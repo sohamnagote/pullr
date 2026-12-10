@@ -2,7 +2,7 @@
 import re
 
 _PATH = re.compile(r"(?:[A-Za-z]:)?[\\/][^\s'\"]*[\\/][^\s'\"]+")
-# yt-dlp's own wording, meant for its developers rather than for PeakCut's users
+# yt-dlp's own wording, meant for its developers rather than for KLYP STUDIO's users
 _NO_FORMATS = re.compile(r"no video formats found", re.I)
 _REPORT = re.compile(r"[;.]?\s*please report this issue on.*", re.I | re.S)
 _PREFIX = re.compile(r"^\s*ERROR:\s*(?:\[[^\]]*\]\s*(?:[\w-]+:\s*)?)?")

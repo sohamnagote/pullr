@@ -1,12 +1,12 @@
 <#
 .SYNOPSIS
-    Builds the clean production Windows distribution of PULLR under dist\PULLR\
+    Builds the clean production Windows distribution of KLYP STUDIO under dist\KLYP-STUDIO\
 #>
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-$DistDir = Join-Path $RepoRoot "dist\PULLR"
+$DistDir = Join-Path $RepoRoot "dist\KLYP-STUDIO"
 
-Write-Host "[Build] Assembling PULLR production distribution in $DistDir ..." -ForegroundColor Cyan
+Write-Host "[Build] Assembling KLYP STUDIO production distribution in $DistDir ..." -ForegroundColor Cyan
 
 if (Test-Path $DistDir) {
     Remove-Item $DistDir -Recurse -Force
@@ -17,21 +17,21 @@ New-Item -ItemType Directory -Path $DistDir -Force | Out-Null
 $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path $csc)) { throw "C# compiler not found at $csc" }
 
-$icoSrc = Join-Path $RepoRoot "pullr.ico"
-$outExe = Join-Path $DistDir "PULLR.exe"
-$outSetup = Join-Path $DistDir "PULLR-Setup.exe"
-$srcLauncher = Join-Path $RepoRoot "desktop\PULLRLauncher.cs"
-$srcSetup = Join-Path $RepoRoot "desktop\PULLRSetup.cs"
+$icoSrc = Join-Path $RepoRoot "klyp-studio.ico"
+$outExe = Join-Path $DistDir "KLYP-STUDIO.exe"
+$outSetup = Join-Path $DistDir "KLYP-STUDIO-Setup.exe"
+$srcLauncher = Join-Path $RepoRoot "desktop\KLYPStudioLauncher.cs"
+$srcSetup = Join-Path $RepoRoot "desktop\KLYPStudioSetup.cs"
 & $csc /nologo /target:winexe /platform:x64 /optimize+ "/win32icon:$icoSrc" "/out:$outExe" "$srcLauncher" /r:System.Windows.Forms.dll /r:System.Drawing.dll
-if ($LASTEXITCODE -ne 0) { throw "Failed compiling PULLR.exe" }
+if ($LASTEXITCODE -ne 0) { throw "Failed compiling KLYP-STUDIO.exe" }
 
 & $csc /nologo /target:winexe /platform:x64 /optimize+ "/win32icon:$icoSrc" "/out:$outSetup" "$srcSetup" /r:System.Windows.Forms.dll
-if ($LASTEXITCODE -ne 0) { throw "Failed compiling PULLR-Setup.exe" }
+if ($LASTEXITCODE -ne 0) { throw "Failed compiling KLYP-STUDIO-Setup.exe" }
 
-Copy-Item $icoSrc (Join-Path $DistDir "PULLR.ico") -Force
-Copy-Item (Join-Path $RepoRoot "desktop\Install-PULLR.ps1") (Join-Path $DistDir "Install-PULLR.ps1") -Force
-Copy-Item (Join-Path $RepoRoot "desktop\Uninstall-PULLR.ps1") (Join-Path $DistDir "Uninstall-PULLR.ps1") -Force
-Copy-Item (Join-Path $RepoRoot "desktop\Stop-PULLR.ps1") (Join-Path $DistDir "Stop-PULLR.ps1") -Force
+Copy-Item $icoSrc (Join-Path $DistDir "klyp-studio.ico") -Force
+Copy-Item (Join-Path $RepoRoot "desktop\Install-KLYP-STUDIO.ps1") (Join-Path $DistDir "Install-KLYP-STUDIO.ps1") -Force
+Copy-Item (Join-Path $RepoRoot "desktop\Uninstall-KLYP-STUDIO.ps1") (Join-Path $DistDir "Uninstall-KLYP-STUDIO.ps1") -Force
+Copy-Item (Join-Path $RepoRoot "desktop\Stop-KLYP-STUDIO.ps1") (Join-Path $DistDir "Stop-KLYP-STUDIO.ps1") -Force
 Copy-Item (Join-Path $RepoRoot "desktop\README.txt") (Join-Path $DistDir "README.txt") -Force
 
 # 2. Copy production backend + frontend (excluding __pycache__, tests, .env, data)
@@ -47,7 +47,7 @@ if ($LASTEXITCODE -ge 8) { throw "Failed copying web" }
 # 3. Assets folder
 $AssetsDir = Join-Path $DistDir "assets"
 New-Item -ItemType Directory -Path $AssetsDir -Force | Out-Null
-Copy-Item $icoSrc (Join-Path $AssetsDir "PULLR.ico") -Force
+Copy-Item $icoSrc (Join-Path $AssetsDir "klyp-studio.ico") -Force
 foreach ($b in @("favicon.svg", "logo.svg", "logo-light.svg", "icon-192.png", "icon-512.png")) {
     $bp = Join-Path $RepoRoot "web\brand\$b"
     if (Test-Path $bp) { Copy-Item $bp (Join-Path $AssetsDir $b) -Force }

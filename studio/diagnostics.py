@@ -25,7 +25,7 @@ _SECRET_PATTERNS = (
 
 
 def log_dir() -> Path:
-    """Resolve PULLR log directory cleanly alongside data/env roots."""
+    """Resolve KLYP STUDIO log directory cleanly alongside data/env roots."""
     env_file = (os.environ.get("PULLR_ENV_FILE") or "").strip()
     if env_file:
         p = Path(env_file).parent / "logs"
@@ -100,7 +100,7 @@ def record_error(endpoint: str = "", method: str = "", err: BaseException | str 
     except OSError:
         pass
     try:
-        print(f"[PULLR ERROR] {entry['method']} {entry['endpoint']} ({err_type}): {msg}", flush=True)
+        print(f"[KLYP STUDIO ERROR] {entry['method']} {entry['endpoint']} ({err_type}): {msg}", flush=True)
     except Exception:
         pass
     return entry
@@ -128,7 +128,7 @@ def recent_errors(limit: int = 20) -> list[dict]:
 
 
 def report() -> dict:
-    """Inspect real status across every PULLR backend subsystem."""
+    """Inspect real status across every KLYP STUDIO backend subsystem."""
     import sqlalchemy as sa
     from . import ai, db, engine_transcribe, jobs, performance
 

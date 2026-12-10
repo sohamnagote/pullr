@@ -516,7 +516,7 @@ def overview() -> dict:
     made, posted, views = {d: 0 for d in days}, {d: 0 for d in days}, {d: 0 for d in days}
     for j in all_js:
         for k in j["clips"]:
-            d = _day(k.get("made_at") or j["created"])
+            d = _day(k.get("made_at") or j.get("created") or j.get("created_at") or 0.0)
             if k.get("status") == "done" and d in made:
                 made[d] += 1
     for p in _posts:
@@ -530,7 +530,7 @@ def overview() -> dict:
 
 def digest_text() -> str:
     o = overview()
-    lines = ["PeakCut daily summary"]
+    lines = ["KLYP STUDIO daily summary"]
     for r in o["creators"]:
         lines.append(f"- {r['name']}: {r['state']}, {r['clips_today']} clips today, {r['posted_today']} posted today, "
                      f"{r['queued']} waiting, {r['failed']} failed, {r['views']} views")

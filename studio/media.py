@@ -52,7 +52,7 @@ _NETWORK_ERR = re.compile(
 )
 _FFMPEG_ERR = re.compile(r"ffmpeg exited with code (?!8\b)|Postprocessing|Conversion failed|Error opening output|Invalid data found", re.I)
 _PROXY_DOWN = re.compile(r"Unable to connect to proxy|ProxyError|Tunnel connection failed|Connection refused", re.I)
-YT_BLOCKED = ("YouTube isn't letting PeakCut download videos right now. Upload the video file instead, or use a "
+YT_BLOCKED = ("YouTube isn't letting KLYP STUDIO download videos right now. Upload the video file instead, or use a "
               "Twitch or Kick link. An admin can fix this by adding YouTube cookies under Settings, Connected apps. "
               "YouTube links will be tried again in a few minutes.")
 _BOT_CHECK = re.compile(r"not a bot|confirm you.?re not|sign in to confirm(?! your age)", re.I)
@@ -153,7 +153,15 @@ def note_refusal(url: str, err) -> bool:
     return bool(is_youtube(url) and (_BOT_CHECK.search(str(err)) or _DATA_REFUSED.search(str(err))))
 
 
-def site_allowed(url: str) -> bool:
+_GDRIVE_DOMAINS = ("drive.google.com", "docs.google.com", "drive.usercontent.google.com")
+
+
+def is_gdrive(url: str) -> bool:
+    from . import gdrive
+    return gdrive.is_gdrive(url)
+
+
+def site_allowed(url: str, allow_gdrive: bool = True) -> bool:
     """Links are fetched by the server, so only known video sites are accepted (never arbitrary addresses)."""
     from urllib.parse import urlparse
     try:
@@ -161,7 +169,13 @@ def site_allowed(url: str) -> bool:
     except ValueError:
         return False
     host = (u.hostname or "").lower()
-    return u.scheme in ("http", "https") and any(host == s or host.endswith("." + s) for s in config.ALLOWED_SITES)
+    if not (u.scheme in ("http", "https") and host):
+        return False
+    if any(host == s or host.endswith("." + s) for s in config.ALLOWED_SITES):
+        return True
+    if allow_gdrive and any(host == s or host.endswith("." + s) for s in _GDRIVE_DOMAINS):
+        return True
+    return False
 
 
 def run(cmd, cwd=None, timeout=3600):
@@ -264,6 +278,9 @@ def _biggest(job_dir: Path, stem: str) -> Path:
 
 def info(url: str) -> dict:
     """Title, channel and length, without downloading anything."""
+    if is_gdrive(url):
+        from . import gdrive
+        return gdrive.info(url)
     def work(x):
         with _ydl(x) as ydl:
             return ydl.extract_info(url, download=False)
@@ -461,6 +478,12 @@ def _verify_video(path: Path) -> Path:
 
 def download_audio(url: str, job_dir: Path, on_progress=None, on_status=None) -> Path:
     """Audio only: a few seconds even for long videos, and all the AI needs to pick clips."""
+    if is_gdrive(url):
+        from . import gdrive
+        vid = gdrive.download_video(url, job_dir, on_progress=on_progress, on_status=on_status)
+        wav = Path(job_dir) / "audio_src.wav"
+        extract_audio(vid, wav)
+        return _verify_audio(wav)
     hook = _progress_hook(on_progress=on_progress, on_status=on_status)
 
     def work(x):
@@ -471,8 +494,11 @@ def download_audio(url: str, job_dir: Path, on_progress=None, on_status=None) ->
     return _verify_audio(_biggest(job_dir, "audio_src"))
 
 
-def download(url: str, job_dir: Path, height=720, on_progress=None, on_status=None) -> Path:
+def download(url: str, job_dir: Path, height=720, on_progress=None, on_status=None, cancel_check=None) -> Path:
     """The whole video. Used for shorter videos, where this is quicker than fetching pieces."""
+    if is_gdrive(url):
+        from . import gdrive
+        return gdrive.download_video(url, job_dir, on_progress=on_progress, on_status=on_status, cancel_check=cancel_check)
     hook = _progress_hook(on_progress=on_progress, on_status=on_status)
 
     def work(x):
