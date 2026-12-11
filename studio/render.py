@@ -683,30 +683,8 @@ SLACK = 1.4          # how much a part may be enlarged and still look sharp
 
 
 def needed_height(look, cam_src=None, aspect=16 / 9) -> int:
-    """The video quality (its height) a style needs so nothing in its clips is blown up more than SLACK: 1080 for a
-    full frame, more when the style zooms in (Fill the screen, Zoomed in, a part of the video, the streamer's cam).
-    The highest the video has is fetched, up to this."""
-    look = templates.clean_look(look) if isinstance(look, dict) else templates.legacy()
-    gs = look.get("game_src") or {"x": 0, "y": 0, "w": 1.0, "h": 1.0}
-    cam = cam_plan(look.get("cam"), cam_src or {"x": 0, "y": 0, "w": 0.22, "h": 0.22}, 1920, 1080) if look.get("cam") else None
-
-    def want(rw, rh, dw, dh):        # the source height at which this part (shares rw x rh) fills dw x dh sharply
-        return max(dw / (rw * aspect), dh / rh) / SLACK
-    if cam and cam["stack"]:
-        dw, dh = W, H - cam["bh"]
-    elif look["layout"] in _FILLS:
-        dw, dh = W, H
-    elif look["layout"] == "zoom":
-        dw, dh = W, 1000
-    elif look["layout"] == "split":          # each half of the video fills half the frame
-        dw, dh = W * 2, H / 2
-    else:                            # the blurred fill: the whole width, as tall as the part is
-        dw, dh = W, W * gs["h"] / (gs["w"] * aspect)
-    need = want(gs["w"], gs["h"], dw, dh)
-    if cam:
-        box = cam_src or {"w": 0.22, "h": 0.22}
-        need = max(need, want(box["w"], box["h"], cam["bw"], cam["bh"]))
-    return next((q for q in QUALITIES if q >= need), QUALITIES[-1])
+    """Always request the highest available source resolution (2160p); never cap by style."""
+    return QUALITIES[-1]
 
 
 def cam_frame(cam, look_style, out_dir: Path, name: str) -> dict:

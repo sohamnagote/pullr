@@ -264,8 +264,10 @@ def _ydl(opts):
     return yt_dlp.YoutubeDL(base)
 
 
-def _video_format(height):
-    return f"bv*[height<={height}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={height}]+ba/b[height<={height}]/b"
+def _video_format(height=None):
+    if height and int(height) < 2160:
+        return f"bv*[height<={height}]+ba/b[height<={height}]/bv*+ba/b"
+    return "bv*+ba/b"
 
 
 def _biggest(job_dir: Path, stem: str) -> Path:
@@ -494,7 +496,7 @@ def download_audio(url: str, job_dir: Path, on_progress=None, on_status=None) ->
     return _verify_audio(_biggest(job_dir, "audio_src"))
 
 
-def download(url: str, job_dir: Path, height=720, on_progress=None, on_status=None, cancel_check=None) -> Path:
+def download(url: str, job_dir: Path, height=2160, on_progress=None, on_status=None, cancel_check=None) -> Path:
     """The whole video. Used for shorter videos, where this is quicker than fetching pieces."""
     if is_gdrive(url):
         from . import gdrive
@@ -509,7 +511,7 @@ def download(url: str, job_dir: Path, height=720, on_progress=None, on_status=No
     return _verify_video(_biggest(job_dir, "source"))
 
 
-def download_section(url: str, out_dir: Path, stem: str, start: float, end: float, height=720, exact=False,
+def download_section(url: str, out_dir: Path, stem: str, start: float, end: float, height=2160, exact=False,
                      on_progress=None, on_status=None) -> Path:
     """Just one stretch of the video. The cut lands on a keyframe, so find_offset() pins the true start; with
     exact=True the cut is made at exactly `start` instead (slower), for when there is nothing to match against."""

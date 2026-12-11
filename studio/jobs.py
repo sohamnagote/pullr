@@ -130,7 +130,7 @@ _lock = threading.RLock()
 on_clip_ready: list = []   # callbacks (job, clip), run once when a clip first finishes
 _cancelled_jobs: set = set()   # jids that have been requested to cancel
 
-DEFAULTS = {"max_clips": 6, "min_len": 15, "max_len": 60, "style": "bounce", "layout": "blur", "quality": 720,
+DEFAULTS = {"max_clips": 6, "min_len": 15, "max_len": 60, "style": "bounce", "layout": "blur", "quality": 2160,
             "range_start": None, "range_end": None, "captions": True, "dedup_guard": True, "hook_text": "", "description_text": "",
             "lang": "auto", "output_lang": "original", "script": "auto",   # lang: spoken language, output_lang: target language, script: roman/devanagari/auto
             "template": "", "cap_lang": "", "dual_lang": "", "watermark": "",
@@ -461,8 +461,8 @@ def create(source: dict, options: dict, enqueue=True, creator=None, kind="video"
     if picked.get("layout") and not picked.get("template"):    # a layout chosen for this video (e.g. gameplay) wins
         opts["look"] = {**opts["look"], "layout": picked["layout"]}
     opts["layout"] = opts["look"]["layout"]
-    if "quality" not in picked:                     # worked out from the style: as sharp as what it shows needs
-        opts["quality"] = render.needed_height(opts["look"], (c or {}).get("cam"))
+    if "quality" not in picked:                     # always fetch highest resolution available; never cap by style
+        opts["quality"] = 2160
     if opts["min_len"] >= opts["max_len"]:
         opts["min_len"] = max(5, opts["max_len"] - 5)
     job = {"id": jid, "user": ctx.uid(), "kind": kind, "creator": creator, "dir": str(d), "created": time.time(), "source": source,
@@ -1577,32 +1577,8 @@ SHRINK_DAYS = 3
 
 
 def shrink_stretches(job) -> int:
-    """A finished video's clips keep their stretch of the source so they can be re-made. Fetched sharper than 1080p
-    for a style that zooms in, after SHRINK_DAYS each is made 1080p (same moments, same timing), so high quality
-    rarely stays on the disk for long. Bytes freed. Only with PEAKCUT_TIDY=1."""
-    if not tidies_sources():
-        return 0
-    freed = 0
-    for c in job.get("clips") or []:
-        src = Path(c.get("src") or "")
-        if not src.is_file() or c.get("shrunk"):
-            continue
-        try:
-            if media.probe(src)["height"] <= 1080:
-                c["shrunk"] = True
-                continue
-            tmp = src.with_name(src.stem + ".1080" + src.suffix)
-            media.run(["ffmpeg", "-y", "-v", "error", "-threads", "0", "-i", str(src), "-map", "0", "-vf", "scale=-2:1080:flags=fast_bilinear", "-c:v", "libx264",
-                       "-preset", "superfast", "-crf", "20", "-c:a", "copy", str(tmp)], timeout=1800)
-            before = src.stat().st_size
-            tmp.replace(src)
-            freed += max(0, before - src.stat().st_size)
-            c["shrunk"] = True
-        except Exception:  # noqa: BLE001 - left as it is
-            pass
-    if freed:
-        save(job)
-    return freed
+    """Disabled: keep original clip sources at full fetched resolution without shrinking to 1080p."""
+    return 0
 
 
 def housekeep() -> dict:
@@ -1630,8 +1606,6 @@ def housekeep() -> dict:
                 if got:
                     out["recordings"] += 1
                     out["bytes"] += got
-            if time.time() - float(job.get("created") or 0) > SHRINK_DAYS * 86400:
-                out["bytes"] += shrink_stretches(job)
             if job.get("kind") == "live":
                 continue
             elif tidies_sources() and _source_files(job):
