@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.IO.Pipes;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -11,6 +12,8 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 
 namespace KlypStudioDesktop
 {
@@ -34,7 +37,8 @@ namespace KlypStudioDesktop
         private static Process _backendProc; // cmd.exe wrapper in windowed mode, or python.exe in --headless
         private static int _backendPyPid = 0;
         private static int _cmdPid = 0;
-        private static Process _browserProc;
+        private static KlypMainForm _mainForm;
+        private static Mutex _singleInstanceMutex;
         private static NotifyIcon _trayIcon;
         private static ToolStripMenuItem _statusTrayItem;
         private static ToolStripMenuItem _keepTrayItem;
@@ -62,9 +66,68 @@ namespace KlypStudioDesktop
         [DllImport("user32.dll")]
         private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
+        [DllImport("shell32.dll", SetLastError = true)]
+        private static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string AppID);
+
+        private const string APP_USER_MODEL_ID = "KLYP.Studio.Desktop";
+
+        private static string FocusPipeName()
+        {
+            string user = Regex.Replace(Environment.UserName ?? "user", @"[^A-Za-z0-9_]", "_");
+            return "KLYP_STUDIO_FOCUS_" + user;
+        }
+
+        private static bool SendFocusSignal()
+        {
+            try
+            {
+                using (var client = new NamedPipeClientStream(".", FocusPipeName(), PipeDirection.Out))
+                {
+                    client.Connect(1500);
+                    byte[] msg = Encoding.UTF8.GetBytes("FOCUS");
+                    client.Write(msg, 0, msg.Length);
+                    client.Flush();
+                    return true;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void StartFocusPipeServer()
+        {
+            var t = new Thread(() =>
+            {
+                while (!_shuttingDown)
+                {
+                    try
+                    {
+                        using (var srv = new NamedPipeServerStream(FocusPipeName(), PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.None))
+                        {
+                            srv.WaitForConnection();
+                            byte[] buf = new byte[16];
+                            int n = srv.Read(buf, 0, buf.Length);
+                            if (n > 0 && !_shuttingDown)
+                            {
+                                OpenOrFocusMainWindow();
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        Thread.Sleep(300);
+                    }
+                }
+            }) { IsBackground = true, Name = "FocusPipe" };
+            t.Start();
+        }
+
         [STAThread]
         static int Main(string[] args)
         {
+            try { SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID); } catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
@@ -104,48 +167,41 @@ namespace KlypStudioDesktop
                 return HandleQuitCommand();
             }
 
+            // Single-instance enforcement: focus existing WebView2 window if already running
+            if (!headless)
+            {
+                bool isFirst = false;
+                _singleInstanceMutex = new Mutex(true, @"Local\KLYP_STUDIO_SingleInstance", out isFirst);
+                if (!isFirst)
+                {
+                    if (SendFocusSignal()) return 0;
+                    if (FocusExistingWindow()) return 0;
+                }
+            }
+
             SetState("Starting", 0);
             Log("INFO", "==================================================");
             Log("INFO", "KLYP STUDIO Desktop Launcher starting (InstallDir=" + _installDir + ")");
 
-            // Check if KLYP STUDIO is already running and healthy
+            // Check if KLYP STUDIO backend is already running and healthy
             int existingPort;
             int existingPid;
             string existingToken;
             if (TryGetRunningKlyp(out existingPort, out existingPid, out existingToken))
             {
                 Log("INFO", "Existing KLYP STUDIO backend detected on 127.0.0.1:" + existingPort + " (PID=" + existingPid + "). Reusing instance.");
+                _activePort = existingPort;
+                _backendPyPid = existingPid;
+                _controlToken = existingToken ?? "";
                 if (!headless)
                 {
-                    if (!FocusExistingWindow())
-                    {
-                        string err;
-                        if (!LaunchBraveWindow("http://127.0.0.1:" + existingPort + "/app/videos", out err))
-                        {
-                            MessageBox.Show(err, "Brave Browser Required", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                            return 1;
-                        }
-                    }
+                    if (SendFocusSignal() || FocusExistingWindow()) return 0;
+                    StartFocusPipeServer();
+                    SetupTrayIcon();
+                    OpenOrFocusMainWindow("http://127.0.0.1:" + existingPort + "/app/videos");
+                    Application.Run();
                 }
                 return 0;
-            }
-
-            // Require Brave BEFORE spinning up backend in normal desktop mode
-            if (!headless)
-            {
-                string braveCheck = FindBraveExecutable();
-                if (string.IsNullOrEmpty(braveCheck))
-                {
-                    string msg = "Brave Browser is required to open KLYP STUDIO.\n\n" +
-                                 "Brave was not found in standard Windows locations or Windows Registry.\n" +
-                                 "Install Brave from https://brave.com or set the KLYP_BRAVE_PATH environment variable to brave.exe.\n\n" +
-                                 "Microsoft Edge and Internet Explorer are never used as fallbacks.";
-                    SetState("Failed", 0);
-                    Log("ERROR", msg.Replace("\n", " "));
-                    MessageBox.Show(msg, "Brave Browser Required", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    return 1;
-                }
-                Log("INFO", "Verified Brave browser: " + braveCheck);
             }
 
             CleanStaleLockAndPid();
@@ -160,11 +216,7 @@ namespace KlypStudioDesktop
                         Thread.Sleep(400);
                         if (TryGetRunningKlyp(out existingPort, out existingPid, out existingToken))
                         {
-                            if (!headless && !FocusExistingWindow())
-                            {
-                                string err;
-                                LaunchBraveWindow("http://127.0.0.1:" + existingPort + "/app/videos", out err);
-                            }
+                            if (!headless) SendFocusSignal();
                             return 0;
                         }
                     }
@@ -218,17 +270,10 @@ namespace KlypStudioDesktop
 
                 if (!headless)
                 {
+                    StartFocusPipeServer();
                     string appUrl = "http://127.0.0.1:" + port + "/app/videos";
-                    string braveErr;
-                    if (!LaunchBraveWindow(appUrl, out braveErr))
-                    {
-                        SetState("Failed", port);
-                        Log("ERROR", "Failed to open Brave browser: " + braveErr);
-                        MessageBox.Show(braveErr, "Brave Browser Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        ShutdownGracefully();
-                        return 1;
-                    }
-                    Log("INFO", "Frontend opened in Brave application window.");
+                    OpenOrFocusMainWindow(appUrl);
+                    Log("INFO", "Frontend opened in native WebView2 window.");
                 }
                 SetState("Running", port);
                 WriteLockAndPid(_backendPyPid > 0 ? _backendPyPid : _backendProc.Id, _cmdPid, port, _controlToken, _backendState);
@@ -306,32 +351,6 @@ namespace KlypStudioDesktop
                                 ShutdownAndExit();
                                 return;
                             }
-                        }
-                    }
-                }
-
-                if (!_headless && _browserProc != null && _browserProc.HasExited)
-                {
-                    // Brave app process exited: keep running in tray if background tray mode or active jobs exist
-                    if (!IsKlypBraveWindowOpen())
-                    {
-                        if (_minimizeToTrayOnClose || _activeVideos > 0 || _activeClips > 0)
-                        {
-                            _browserProc = null;
-                            if (!_trayHintShown)
-                            {
-                                _trayHintShown = true;
-                                string msg = (_activeVideos > 0 || _activeClips > 0)
-                                    ? "Processing continues in the background (" + _activeVideos + " video, " + _activeClips + " clips). Double-click tray icon to reopen."
-                                    : "KLYP STUDIO minimized to Windows system tray. Double-click tray icon to reopen.";
-                                ShowNotification("KLYP STUDIO Running in Tray", msg);
-                            }
-                        }
-                        else
-                        {
-                            Log("INFO", "KLYP STUDIO Brave window closed by user.");
-                            timer.Stop();
-                            ShutdownAndExit();
                         }
                     }
                 }
@@ -904,69 +923,181 @@ namespace KlypStudioDesktop
             catch { }
         }
 
-        private static bool LaunchBraveWindow(string url, out string err)
+        private static bool IsLocalAppUri(string uri)
         {
-            err = "";
-            string brave = FindBraveExecutable();
-            if (string.IsNullOrEmpty(brave))
-            {
-                err = "Brave Browser is required to open KLYP STUDIO.\n\n" +
-                      "Install Brave from https://brave.com or set KLYP_BRAVE_PATH to brave.exe.\n" +
-                      "Microsoft Edge and Internet Explorer fallbacks are disabled.";
-                return false;
-            }
-
-            Directory.CreateDirectory(_browserProfileDir);
-            string args = "--app=\"" + url + "\" --user-data-dir=\"" + _browserProfileDir + "\" --window-size=1440,920 --no-first-run --no-default-browser-check --class=KLYPSTUDIO";
-
-            var psi = new ProcessStartInfo
-            {
-                FileName = brave,
-                Arguments = args,
-                UseShellExecute = false,
-                CreateNoWindow = false,
-            };
-
-            _browserProc = Process.Start(psi);
-            if (_browserProc == null)
-            {
-                err = "Brave failed to start from: " + brave;
-                return false;
-            }
-            return true;
+            if (string.IsNullOrEmpty(uri)) return true;
+            if (uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase) ||
+                uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
+                uri.StartsWith("blob:", StringComparison.OrdinalIgnoreCase))
+                return true;
+            Uri u;
+            if (!Uri.TryCreate(uri, UriKind.Absolute, out u)) return true;
+            return string.Equals(u.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(u.Host, "localhost", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool IsKlypBraveWindowOpen()
+        private static bool IsExternalOAuthUri(string uri)
+        {
+            Uri u;
+            if (!Uri.TryCreate(uri, UriKind.Absolute, out u)) return false;
+            string host = (u.Host ?? "").ToLowerInvariant();
+            return host.Contains("accounts.google.com") ||
+                   host.Contains("facebook.com") ||
+                   host.Contains("instagram.com") ||
+                   host.Contains("tiktok.com") ||
+                   host.Contains("tiktokapis.com");
+        }
+
+        private static void OpenExternalUrl(string uri)
         {
             try
             {
-                foreach (Process p in Process.GetProcessesByName("brave"))
+                Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                Log("WARN", "Could not open external URL " + uri + ": " + ex.Message);
+            }
+        }
+
+        private sealed class KlypMainForm : Form
+        {
+            private readonly WebView2 _wv;
+            private readonly string _profileDir;
+            private string _pendingUrl;
+            private bool _wvReady = false;
+
+            public KlypMainForm(string profileDir, string icoPath)
+            {
+                _profileDir = profileDir;
+                Text = "KLYP STUDIO";
+                BackColor = Color.Black;
+                Size = new Size(1360, 860);
+                MinimumSize = new Size(920, 620);
+                StartPosition = FormStartPosition.CenterScreen;
+                try { if (File.Exists(icoPath)) Icon = new Icon(icoPath); } catch { }
+
+                _wv = new WebView2
                 {
-                    if (p.MainWindowHandle != IntPtr.Zero && !string.IsNullOrEmpty(p.MainWindowTitle))
+                    Dock = DockStyle.Fill,
+                    DefaultBackgroundColor = Color.Black,
+                    CreationProperties = new CoreWebView2CreationProperties { UserDataFolder = _profileDir },
+                };
+                Controls.Add(_wv);
+                FormClosing += OnFormClosing;
+                InitWebViewAsync();
+            }
+
+            private async void InitWebViewAsync()
+            {
+                try
+                {
+                    await _wv.EnsureCoreWebView2Async(null);
+                    _wvReady = true;
+                    _wv.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
+                    _wv.CoreWebView2.Settings.IsStatusBarEnabled = false;
+                    _wv.CoreWebView2.NewWindowRequested += (s, ev) =>
                     {
-                        if (p.MainWindowTitle.IndexOf("KLYP", StringComparison.OrdinalIgnoreCase) >= 0 || p.MainWindowTitle.IndexOf("PULLR", StringComparison.OrdinalIgnoreCase) >= 0)
-                            return true;
+                        string u = ev.Uri ?? "";
+                        ev.Handled = true;
+                        if (!IsLocalAppUri(u) || IsExternalOAuthUri(u))
+                            OpenExternalUrl(u);
+                        else
+                            _wv.CoreWebView2.Navigate(u);
+                    };
+                    _wv.CoreWebView2.NavigationStarting += (s, ev) =>
+                    {
+                        string u = ev.Uri ?? "";
+                        if (!IsLocalAppUri(u) || IsExternalOAuthUri(u))
+                        {
+                            ev.Cancel = true;
+                            OpenExternalUrl(u);
+                        }
+                    };
+                    if (!string.IsNullOrEmpty(_pendingUrl))
+                    {
+                        _wv.CoreWebView2.Navigate(_pendingUrl);
+                        _pendingUrl = null;
                     }
                 }
+                catch (Exception ex)
+                {
+                    Log("ERROR", "WebView2 initialization failed: " + ex.Message);
+                    MessageBox.Show("WebView2 initialization failed:\n" + ex.Message +
+                        "\n\nPlease install Microsoft Edge WebView2 Runtime.", "KLYP STUDIO WebView2 Error",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
-            catch { }
-            return false;
+
+            public void NavigateTo(string url)
+            {
+                if (string.IsNullOrEmpty(url)) return;
+                if (_wvReady && _wv.CoreWebView2 != null)
+                    _wv.CoreWebView2.Navigate(url);
+                else
+                    _pendingUrl = url;
+            }
+
+            private void OnFormClosing(object sender, FormClosingEventArgs e)
+            {
+                if (_shuttingDown) return;
+                if (e.CloseReason == CloseReason.UserClosing && (_minimizeToTrayOnClose || _activeVideos > 0 || _activeClips > 0))
+                {
+                    e.Cancel = true;
+                    Hide();
+                    return;
+                }
+                ShutdownAndExit();
+            }
+        }
+
+        private static void OpenOrFocusMainWindow(string url = null)
+        {
+            string targetUrl = string.IsNullOrEmpty(url) ? ("http://127.0.0.1:" + _activePort + "/app/videos") : url;
+            Action act = () =>
+            {
+                if (_mainForm == null || _mainForm.IsDisposed)
+                {
+                    string wvDir = Path.Combine(_dataRoot, "webview2-profile");
+                    Directory.CreateDirectory(wvDir);
+                    string icoPath = Path.Combine(_installDir, "klyp-studio.ico");
+                    _mainForm = new KlypMainForm(wvDir, icoPath);
+                    _mainForm.NavigateTo(targetUrl);
+                    _mainForm.Show();
+                }
+                else
+                {
+                    if (!_mainForm.Visible) _mainForm.Show();
+                    if (_mainForm.WindowState == FormWindowState.Minimized) _mainForm.WindowState = FormWindowState.Normal;
+                    if (!string.IsNullOrEmpty(url)) _mainForm.NavigateTo(targetUrl);
+                }
+                _mainForm.BringToFront();
+                _mainForm.Activate();
+                SetForegroundWindow(_mainForm.Handle);
+            };
+            if (_mainForm != null && !_mainForm.IsDisposed && _mainForm.InvokeRequired)
+                _mainForm.BeginInvoke(act);
+            else
+                act();
         }
 
         private static bool FocusExistingWindow()
         {
+            if (_mainForm != null && !_mainForm.IsDisposed)
+            {
+                OpenOrFocusMainWindow();
+                return true;
+            }
             try
             {
-                foreach (Process p in Process.GetProcessesByName("brave"))
+                int myPid = Process.GetCurrentProcess().Id;
+                foreach (Process p in Process.GetProcessesByName("KLYP-STUDIO"))
                 {
-                    if (p.MainWindowHandle != IntPtr.Zero && !string.IsNullOrEmpty(p.MainWindowTitle))
+                    if (p.Id != myPid && p.MainWindowHandle != IntPtr.Zero)
                     {
-                        if (p.MainWindowTitle.IndexOf("KLYP", StringComparison.OrdinalIgnoreCase) >= 0 || p.MainWindowTitle.IndexOf("PULLR", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            ShowWindow(p.MainWindowHandle, 9);
-                            SetForegroundWindow(p.MainWindowHandle);
-                            return true;
-                        }
+                        ShowWindow(p.MainWindowHandle, 9);
+                        SetForegroundWindow(p.MainWindowHandle);
+                        return true;
                     }
                 }
             }
@@ -985,23 +1116,14 @@ namespace KlypStudioDesktop
                 _statusTrayItem = new ToolStripMenuItem("Backend Running (Idle)") { Enabled = false };
                 menu.Items.Add(_statusTrayItem);
                 menu.Items.Add(new ToolStripSeparator());
-                menu.Items.Add("Open KLYP STUDIO (Brave)", null, (s, e) =>
-                {
-                    if (!FocusExistingWindow())
-                    {
-                        string err;
-                        if (!LaunchBraveWindow("http://127.0.0.1:" + _activePort + "/app/videos", out err))
-                            MessageBox.Show(err, "Brave Browser Required", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }
-                });
+                menu.Items.Add("Open KLYP STUDIO", null, (s, e) => OpenOrFocusMainWindow());
                 menu.Items.Add("Minimize to Tray (Keep Running)", null, (s, e) =>
                 {
                     try
                     {
-                        if (_browserProc != null && !_browserProc.HasExited) _browserProc.CloseMainWindow();
+                        if (_mainForm != null && !_mainForm.IsDisposed) _mainForm.Hide();
                     }
                     catch { }
-                    ShowNotification("KLYP STUDIO Running in Tray", "Jobs keep rendering cleanly in the background. Double-click tray icon to reopen.");
                 });
                 _keepTrayItem = new ToolStripMenuItem("Keep Running in Tray on Window Close") { Checked = _minimizeToTrayOnClose, CheckOnClick = true };
                 _keepTrayItem.CheckedChanged += (s, e) => { _minimizeToTrayOnClose = _keepTrayItem.Checked; };
@@ -1025,22 +1147,8 @@ namespace KlypStudioDesktop
                     ContextMenuStrip = menu,
                     Visible = true,
                 };
-                _trayIcon.BalloonTipClicked += (s, e) =>
-                {
-                    if (!FocusExistingWindow())
-                    {
-                        string err;
-                        LaunchBraveWindow("http://127.0.0.1:" + _activePort + "/app/videos", out err);
-                    }
-                };
-                _trayIcon.DoubleClick += (s, e) =>
-                {
-                    if (!FocusExistingWindow())
-                    {
-                        string err;
-                        LaunchBraveWindow("http://127.0.0.1:" + _activePort + "/app/videos", out err);
-                    }
-                };
+                _trayIcon.BalloonTipClicked += (s, e) => OpenOrFocusMainWindow();
+                _trayIcon.DoubleClick += (s, e) => OpenOrFocusMainWindow();
             }
             catch (Exception ex)
             {
@@ -1101,9 +1209,9 @@ namespace KlypStudioDesktop
         {
             try
             {
-                if (_browserProc != null && !_browserProc.HasExited)
+                if (_mainForm != null && !_mainForm.IsDisposed)
                 {
-                    try { _browserProc.CloseMainWindow(); } catch { }
+                    try { _mainForm.Close(); } catch { }
                 }
             }
             catch { }

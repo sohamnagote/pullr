@@ -22,13 +22,23 @@ $outExe = Join-Path $DistDir "KLYP-STUDIO.exe"
 $outSetup = Join-Path $DistDir "KLYP-STUDIO-Setup.exe"
 $srcLauncher = Join-Path $RepoRoot "desktop\KLYPStudioLauncher.cs"
 $srcSetup = Join-Path $RepoRoot "desktop\KLYPStudioSetup.cs"
-& $csc /nologo /target:winexe /platform:x64 /optimize+ "/win32icon:$icoSrc" "/out:$outExe" "$srcLauncher" /r:System.Windows.Forms.dll /r:System.Drawing.dll
+$wv2Dir = Join-Path $RepoRoot "desktop\lib\webview2"
+$wv2Core = Join-Path $wv2Dir "Microsoft.Web.WebView2.Core.dll"
+$wv2WinForms = Join-Path $wv2Dir "Microsoft.Web.WebView2.WinForms.dll"
+$wv2Loader = Join-Path $wv2Dir "WebView2Loader.dll"
+foreach ($w in @($wv2Core, $wv2WinForms, $wv2Loader)) {
+    if (-not (Test-Path $w)) { throw "Missing WebView2 binary: $w" }
+}
+& $csc /nologo /target:winexe /platform:x64 /optimize+ "/win32icon:$icoSrc" "/out:$outExe" "$srcLauncher" /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$wv2Core" "/r:$wv2WinForms"
 if ($LASTEXITCODE -ne 0) { throw "Failed compiling KLYP-STUDIO.exe" }
 
 & $csc /nologo /target:winexe /platform:x64 /optimize+ "/win32icon:$icoSrc" "/out:$outSetup" "$srcSetup" /r:System.Windows.Forms.dll
 if ($LASTEXITCODE -ne 0) { throw "Failed compiling KLYP-STUDIO-Setup.exe" }
 
 Copy-Item $icoSrc (Join-Path $DistDir "klyp-studio.ico") -Force
+Copy-Item $wv2Core (Join-Path $DistDir "Microsoft.Web.WebView2.Core.dll") -Force
+Copy-Item $wv2WinForms (Join-Path $DistDir "Microsoft.Web.WebView2.WinForms.dll") -Force
+Copy-Item $wv2Loader (Join-Path $DistDir "WebView2Loader.dll") -Force
 Copy-Item (Join-Path $RepoRoot "desktop\Install-KLYP-STUDIO.ps1") (Join-Path $DistDir "Install-KLYP-STUDIO.ps1") -Force
 Copy-Item (Join-Path $RepoRoot "desktop\Uninstall-KLYP-STUDIO.ps1") (Join-Path $DistDir "Uninstall-KLYP-STUDIO.ps1") -Force
 Copy-Item (Join-Path $RepoRoot "desktop\Stop-KLYP-STUDIO.ps1") (Join-Path $DistDir "Stop-KLYP-STUDIO.ps1") -Force

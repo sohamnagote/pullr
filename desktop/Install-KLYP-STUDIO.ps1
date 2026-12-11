@@ -36,9 +36,12 @@ if (-not [Environment]::Is64BitOperatingSystem) {
 }
 Write-Ok "Windows $($osVer.Major).$($osVer.Minor) x64 verified."
 
-# 2. Verify required distribution files
+# 2. Verify required distribution files & WebView2 Runtime
 $required = @(
     (Join-Path $SourceDir "KLYP-STUDIO.exe"),
+    (Join-Path $SourceDir "Microsoft.Web.WebView2.Core.dll"),
+    (Join-Path $SourceDir "Microsoft.Web.WebView2.WinForms.dll"),
+    (Join-Path $SourceDir "WebView2Loader.dll"),
     (Join-Path $SourceDir "klyp-studio.ico"),
     (Join-Path $SourceDir "application\studio\server.py"),
     (Join-Path $SourceDir "application\web\index.html"),
@@ -54,6 +57,31 @@ foreach ($req in $required) {
 }
 Write-Ok "Production application files and bundled runtimes verified."
 
+# Check Microsoft Edge WebView2 Runtime (install evergreen bootstrapper if missing)
+$wv2Keys = @(
+    "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+    "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+    "HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+)
+$wv2Found = $false
+foreach ($k in $wv2Keys) {
+    $pv = (Get-ItemProperty -Path $k -ErrorAction SilentlyContinue).pv
+    if ($pv -and $pv -ne "0.0.0.0") { $wv2Found = $true; Write-Ok "WebView2 Runtime verified (v$pv)."; break }
+}
+if (-not $wv2Found) {
+    Write-Info "WebView2 Runtime not found — downloading official Microsoft Evergreen Bootstrapper..."
+    $wv2Setup = Join-Path $env:TEMP "MicrosoftEdgeWebview2Setup.exe"
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $wv2Setup
+        $pWv = Start-Process -FilePath $wv2Setup -ArgumentList "/silent /install" -Wait -PassThru
+        Remove-Item $wv2Setup -Force -ErrorAction SilentlyContinue
+        if ($pWv.ExitCode -eq 0) { Write-Ok "WebView2 Runtime installed." }
+        else { Write-Warn "WebView2 installer exited with code $($pWv.ExitCode)." }
+    } catch {
+        Write-Warn "Could not download WebView2 Runtime automatically: $($_.Exception.Message). Install from https://developer.microsoft.com/en-us/microsoft-edge/webview2/"
+    }
+}
+
 # 3. Gracefully stop any running KLYP STUDIO / legacy PULLR instance before updating binaries
 $stopScript = Join-Path $SourceDir "Stop-KLYP-STUDIO.ps1"
 if (Test-Path $stopScript) {
@@ -64,7 +92,7 @@ if (Test-Path $stopScript) {
 Write-Info "Installing application files to $InstallDir ..."
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 
-$copyFiles = @("KLYP-STUDIO.exe", "klyp-studio.ico", "KLYP-STUDIO-Setup.exe", "Install-KLYP-STUDIO.ps1", "Uninstall-KLYP-STUDIO.ps1", "Stop-KLYP-STUDIO.ps1", "README.txt")
+$copyFiles = @("KLYP-STUDIO.exe", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll", "klyp-studio.ico", "KLYP-STUDIO-Setup.exe", "Install-KLYP-STUDIO.ps1", "Uninstall-KLYP-STUDIO.ps1", "Stop-KLYP-STUDIO.ps1", "README.txt")
 foreach ($f in $copyFiles) {
     $src = Join-Path $SourceDir $f
     if (Test-Path $src) {
@@ -164,6 +192,54 @@ $sm.Description = "KLYP STUDIO - AI Video Clipping Studio"
 $sm.IconLocation = "$IcoPath,0"
 $sm.Save()
 Write-Ok "Start Menu shortcut created: $StartMenuLnk"
+
+# Set matching AppUserModelID on Desktop & Start Menu shortcuts so pinned taskbar icons group & focus cleanly
+try {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+public class ShortcutAppIdHelper {
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    class ShellLink {}
+    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
+    interface IPropertyStore {
+        int GetCount(out uint cProps);
+        int GetAt(uint iProp, out PropertyKey pkey);
+        int GetValue(ref PropertyKey key, out PropVariant pv);
+        int SetValue(ref PropertyKey key, ref PropVariant pv);
+        int Commit();
+    }
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    struct PropertyKey { public Guid fmtid; public uint pid; }
+    [StructLayout(LayoutKind.Explicit)]
+    struct PropVariant {
+        [FieldOffset(0)] public ushort vt;
+        [FieldOffset(8)] public IntPtr ptr;
+    }
+    public static void SetAppId(string lnkPath, string appId) {
+        var link = new ShellLink();
+        var pf = (IPersistFile)link;
+        pf.Load(lnkPath, 2);
+        var store = (IPropertyStore)link;
+        var key = new PropertyKey { fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = 5 };
+        var pv = new PropVariant { vt = 31, ptr = Marshal.StringToCoTaskMemUni(appId) };
+        try {
+            store.SetValue(ref key, ref pv);
+            store.Commit();
+            pf.Save(lnkPath, true);
+        } finally {
+            Marshal.FreeCoTaskMem(pv.ptr);
+        }
+    }
+}
+"@ -ErrorAction SilentlyContinue
+    [ShortcutAppIdHelper]::SetAppId($DesktopLnk, "KLYP.Studio.Desktop")
+    [ShortcutAppIdHelper]::SetAppId($StartMenuLnk, "KLYP.Studio.Desktop")
+    Write-Ok "AppUserModelID (KLYP.Studio.Desktop) applied to shortcuts."
+} catch {
+    Write-Warn "Could not set AppUserModelID on shortcuts: $($_.Exception.Message)"
+}
 
 # 7. Register application in Windows Uninstall registry (HKCU) and remove legacy PULLR program registration/binaries
 Remove-Item -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PULLR" -Recurse -Force -ErrorAction SilentlyContinue
