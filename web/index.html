@@ -352,9 +352,7 @@ html.no-decor #main {
 
 [data-theme="dark"] .chip,
 [data-theme="dark"] .btn:not(.primary):not(.ghost):not(.danger) {
-  background: rgba(37, 37, 39, 0.78);
-  backdrop-filter: var(--glass-blur-sm);
-  -webkit-backdrop-filter: var(--glass-blur-sm);
+  background: rgba(255, 255, 255, 0.05);
   color: var(--text);
   border-color: rgba(255, 255, 255, 0.14);
 }
@@ -389,10 +387,10 @@ html.no-decor #main {
 }
 
 [data-theme="dark"] .ntoast {
-  background: #24242A !important;
-  border-color: #3E3E4A !important;
+  background: rgba(0, 0, 0, 0.92) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
   color: #F5F5F7 !important;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6) !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
 }
 
 [data-theme="dark"] .ntoast b {
@@ -400,12 +398,12 @@ html.no-decor #main {
 }
 
 [data-theme="dark"] .ntoast:hover {
-  background: #2A2A32 !important;
+  background: rgba(255, 255, 255, 0.06) !important;
 }
 
 [data-theme="dark"] .trans-word {
-  background: #1E1E23 !important;
-  border-color: #363640 !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
   color: #F5F5F7 !important;
 }
 
@@ -1793,7 +1791,7 @@ a.ai-link{text-decoration:none}
 .err{color:var(--bad);font-size:13px;overflow-wrap:anywhere;margin:6px 0}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}
 .grid:empty{display:none}.lgrid{margin-bottom:28px}
-.clip{background:var(--glass-card);backdrop-filter:var(--glass-blur-mid);-webkit-backdrop-filter:var(--glass-blur-mid);border:1px solid var(--glass-card-border);border-radius:var(--r-lg);overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--glass-shadow-sm),var(--glass-specular);transition:transform .24s var(--ease-apple),box-shadow .24s var(--ease-apple),border-color .2s ease;will-change:transform,box-shadow}
+.clip{background:var(--glass-card);border:1px solid var(--glass-card-border);border-radius:var(--r-lg);overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--glass-shadow-sm),var(--glass-specular);transition:transform .2s var(--ease-spring),border-color .2s ease}
 .clip:hover{transform:translateY(-2px);box-shadow:var(--glass-shadow-lg),var(--glass-specular);border-color:var(--brand-line)}
 .shot{position:relative;aspect-ratio:9/16;background:#000000;border:0;padding:0;cursor:pointer;display:block;width:100%;overflow:hidden;box-shadow:var(--glass-media-shadow)}
 .shot img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .35s var(--ease-apple),filter .3s ease}
@@ -1802,10 +1800,10 @@ a.ai-link{text-decoration:none}
 .veil span{width:34px;height:34px;border-radius:50%;background:var(--brand);display:grid;place-items:center;color:var(--on-brand);transition:transform .2s var(--ease-spring),box-shadow .2s ease,background-color .15s ease}
 .shot:hover .veil span{transform:scale(1.08);background:var(--brand-press);box-shadow:0 4px 14px var(--brand-glow)}
 .veil svg{width:15px;height:15px;margin-left:2px}
-.badge{position:absolute;top:10px;font-size:12px;font-weight:600;padding:3px 9px;border-radius:9999px;backdrop-filter:var(--glass-blur-mid);-webkit-backdrop-filter:var(--glass-blur-mid);background:var(--glass-floating);border:1px solid var(--glass-card-border);color:var(--brand-ink);box-shadow:var(--glass-shadow-sm),var(--glass-specular);transition:transform .16s ease}
+.badge{position:absolute;top:10px;font-size:12px;font-weight:600;padding:3px 9px;border-radius:9999px;background:rgba(0,0,0,0.82);border:1px solid var(--glass-card-border);color:var(--brand-ink);box-shadow:var(--glass-specular);transition:transform .16s ease}
 .badge.l{left:10px}.badge.r{right:10px}
 .badge.s-hi{background:var(--brand);color:var(--on-brand);border-color:var(--brand)}.badge.s-mid{background:var(--glass-floating);color:var(--brand-deep);border-color:var(--brand-line)}
-.making{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:14px;color:var(--dim);font-size:13px;font-weight:500;background:linear-gradient(110deg,rgba(245,245,247,0.72) 30%,rgba(255,255,255,0.88) 50%,rgba(245,245,247,0.72) 70%);background-size:220% 100%;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);animation:shim 1.6s linear infinite}
+.making{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:14px;color:var(--dim);font-size:13px;font-weight:500;background:rgba(0,0,0,0.72)}
 @keyframes shim{to{background-position:-220% 0}}
 .clip-body{padding:12px;display:flex;flex-direction:column;gap:5px;flex:1}
 .hook{font-weight:600;font-size:13px;color:var(--brand-ink)}
@@ -1965,7 +1963,7 @@ dialog::backdrop{background:rgba(0,0,0,.85);animation:fadein .16s ease}
 .app.mini .me .who{display:none}.app.mini .me{flex-direction:column;padding:10px 0 0}
 
 /* ---------- AI status and usage */
-.ai-card{position:relative;display:flex;align-items:center;gap:10px;width:100%;margin-top:6px;padding:8px 10px;border-radius:11px;background:var(--glass-card);backdrop-filter:var(--glass-blur-sm);-webkit-backdrop-filter:var(--glass-blur-sm);border:1px solid var(--glass-card-border);color:var(--frame-text);cursor:pointer;text-align:left;transition:background-color .15s ease,border-color .15s ease,transform .14s var(--ease-apple)}
+.ai-card{position:relative;display:flex;align-items:center;gap:10px;width:100%;margin-top:6px;padding:8px 10px;border-radius:11px;background:var(--glass-card);border:1px solid var(--glass-card-border);color:var(--frame-text);cursor:pointer;text-align:left;transition:background-color .15s ease,border-color .15s ease,transform .12s var(--ease-spring)}
 .ai-card:hover:not(.on){background:var(--glass-card-hover);border-color:var(--brand-line)}
 .ai-card.on{background:var(--brand-soft) !important;border-color:var(--brand-line) !important;box-shadow:var(--glass-specular) !important}
 .ai-card.on::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:3.5px;border-radius:0 3px 3px 0;background:var(--brand);box-shadow:0 0 8px var(--brand-glow)}

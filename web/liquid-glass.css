@@ -231,7 +231,10 @@ body {
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  background: none;
+  background:
+    radial-gradient(55% 45% at 16% 12%, var(--brand-glow) 0%, transparent 70%),
+    radial-gradient(48% 42% at 86% 20%, var(--blue-soft) 0%, transparent 72%);
+  opacity: 0.28;
 }
 [data-theme="light"] body::before {
   content: "";
@@ -251,22 +254,16 @@ html.motion-reduced body::before {
 /* ---------- 3. REUSABLE LIQUID GLASS COMPONENT PRIMITIVES (LEVELS 1–4) ---------- */
 .lg-surface-1, .lg-surface {
   background: var(--lg-bg-1);
-  backdrop-filter: var(--lg-blur-1);
-  -webkit-backdrop-filter: var(--lg-blur-1);
   border: 1px solid var(--lg-border-1);
   box-shadow: var(--lg-shadow-1), var(--lg-spec-1);
 }
 .lg-surface-2, .lg-panel, .lg-toolbar, .lg-nav {
   background: var(--lg-bg-2);
-  backdrop-filter: var(--lg-blur-2);
-  -webkit-backdrop-filter: var(--lg-blur-2);
   border: 1px solid var(--lg-border-2);
   box-shadow: var(--lg-shadow-2), var(--lg-spec-2);
 }
 .lg-surface-3, .lg-card, .lg-progress-panel {
   background: var(--lg-bg-3);
-  backdrop-filter: var(--lg-blur-3);
-  -webkit-backdrop-filter: var(--lg-blur-3);
   border: 1px solid var(--lg-border-3);
   box-shadow: var(--lg-shadow-3), var(--lg-spec-3);
   position: relative;
@@ -282,8 +279,6 @@ html.motion-reduced body::before {
 /* Apply Level 1–4 materials cleanly across all existing KLYP STUDIO UI components */
 .pill, .chip, .perf-badge, .key-masked, .tr-chip {
   background: var(--lg-bg-1) !important;
-  backdrop-filter: var(--lg-blur-1);
-  -webkit-backdrop-filter: var(--lg-blur-1);
   border: 1px solid var(--lg-border-1);
   box-shadow: var(--lg-spec-1);
 }
@@ -310,9 +305,7 @@ html.motion-reduced body::before {
   z-index: 6;
 }
 main {
-  background: var(--lg-bg-2) !important;
-  backdrop-filter: var(--lg-blur-2);
-  -webkit-backdrop-filter: var(--lg-blur-2);
+  background: var(--bg) !important;
   border: 1px solid var(--line) !important;
   box-shadow: var(--lg-shadow-3), var(--lg-spec-2) !important;
   z-index: 2;
@@ -345,24 +338,19 @@ main {
   color: var(--brand-press) !important;
 }
 
-/* Level 3: Elevated Cards, Composer, Live Stream, Clip Cards */
+/* Level 3: Elevated Cards, Composer, Live Stream, Clip Cards (NO backdrop-filter on repeated grid cards) */
 .card, .composer, .composer.compact, .job, .stream, .livecard, .tile, .perf-card, .appcard, .key-card, .cap-card, .cp, .fc, .tpl-card, .comp-card, .sfx-card {
   background: var(--lg-bg-3) !important;
-  backdrop-filter: var(--lg-blur-3) !important;
-  -webkit-backdrop-filter: var(--lg-blur-3) !important;
   border: 1px solid var(--lg-border-3) !important;
   box-shadow: var(--lg-shadow-2), var(--lg-spec-3) !important;
   border-radius: var(--r-lg) !important;
-  transition: transform var(--dur-hover) var(--ease-apple), box-shadow var(--dur-hover) var(--ease-apple), border-color var(--dur-hover) var(--ease-smooth), background-color var(--dur-hover) var(--ease-smooth);
+  transition: transform var(--dur-hover) var(--ease-apple), border-color var(--dur-hover) var(--ease-smooth), background-color var(--dur-hover) var(--ease-smooth);
 }
 .card:hover, .tile:hover, .cp:hover, .fc:hover, .key-card:hover, .cap-card:hover, .appcard:hover {
   border-color: var(--blue-line) !important;
-  box-shadow: var(--lg-shadow-3), var(--lg-spec-3) !important;
 }
 .clip {
   background: var(--lg-bg-3) !important;
-  backdrop-filter: var(--lg-blur-3) !important;
-  -webkit-backdrop-filter: var(--lg-blur-3) !important;
   border: 1px solid var(--lg-border-3) !important;
   box-shadow: var(--lg-shadow-2), var(--lg-spec-3) !important;
   border-radius: var(--r-lg) !important;
@@ -370,16 +358,13 @@ main {
 .clip:hover {
   transform: translateY(-3px);
   border-color: var(--brand-line) !important;
-  box-shadow: var(--lg-shadow-3), 0 0 24px var(--brand-glow), var(--lg-spec-3) !important;
 }
-/* Background-aware high-contrast glass over video thumbnails */
+/* High-contrast overlays over video thumbnails/player (NO backdrop-filter over playing video) */
 .clip .badge, .shot .veil span, .vp-bar {
-  background: rgba(9, 12, 18, 0.78) !important;
+  background: rgba(0, 0, 0, 0.82) !important;
   color: #f8fafc !important;
-  backdrop-filter: saturate(170%) blur(14px) !important;
-  -webkit-backdrop-filter: saturate(170%) blur(14px) !important;
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
 }
 .clip .badge.s-hi {
   color: var(--lime-pop) !important;
@@ -426,8 +411,6 @@ dialog::backdrop {
   border: 1px solid var(--line-2) !important;
   border-radius: 9999px !important;
   box-shadow: var(--lg-shadow-1), var(--lg-spec-1) !important;
-  backdrop-filter: var(--lg-blur-1);
-  -webkit-backdrop-filter: var(--lg-blur-1);
   white-space: nowrap;
   position: relative;
   overflow: hidden;
