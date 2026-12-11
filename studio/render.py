@@ -9,23 +9,29 @@ from . import config, roman, templates
 from .media import NO_WINDOW, run
 
 W, H = config.OUT_W, config.OUT_H
+S = W / 1080.0
+
+
+def _px(v: float) -> int:
+    return int(round(v * S))
+
 
 # ASS colours are &HBBGGRR. `size` is the ASS font size (line height); _Font turns it into real pixels.
 STYLES = {
-    "bounce": {"label": "Bounce", "font": "Poppins ExtraBold", "size": 132, "base": "FFFFFF", "active": "00F0FF",
-               "strong": "FFFFFF", "outline": 7, "pop": 112, "upper": True, "per": 3},
-    "hype": {"label": "Hype", "font": "Anton", "size": 152, "base": "FFFFFF", "active": "3C3CFF",
-             "strong": "00D7FF", "outline": 7, "pop": 114, "upper": True, "per": 2},
-    "clean": {"label": "Clean", "font": "Poppins ExtraBold", "size": 100, "base": "FFFFFF", "active": "6BD7FF",
-              "strong": "FFFFFF", "outline": 5, "pop": 106, "upper": False, "per": 4},
+    "bounce": {"label": "Bounce", "font": "Poppins ExtraBold", "size": _px(132), "base": "FFFFFF", "active": "00F0FF",
+               "strong": "FFFFFF", "outline": _px(7), "pop": 112, "upper": True, "per": 3},
+    "hype": {"label": "Hype", "font": "Anton", "size": _px(152), "base": "FFFFFF", "active": "3C3CFF",
+             "strong": "00D7FF", "outline": _px(7), "pop": 114, "upper": True, "per": 2},
+    "clean": {"label": "Clean", "font": "Poppins ExtraBold", "size": _px(100), "base": "FFFFFF", "active": "6BD7FF",
+              "strong": "FFFFFF", "outline": _px(5), "pop": 106, "upper": False, "per": 4},
 }
-HOOK = {"font": "Poppins ExtraBold", "size": 96, "ink": "14100E", "box": "FFFFFF", "pad_x": 36, "pad_y": 22, "radius": 26,
-        "max_w": 900}
+HOOK = {"font": "Poppins ExtraBold", "size": _px(96), "ink": "14100E", "box": "FFFFFF", "pad_x": _px(36), "pad_y": _px(22), "radius": _px(26),
+        "max_w": _px(900)}
 # Urdu and Hindi in their own script: drawn with these whatever the style's font (its letters are Latin only), a
 # whole line at a time so the caption engine joins the letters and runs Urdu right to left
 SCRIPT_FONTS = {"ur": ("Noto Nastaliq Urdu", "NotoNastaliqUrdu-Bold.ttf", 1.3), "hi": ("Noto Sans Devanagari", "NotoSansDevanagari-Bold.ttf", 1.05)}
 FONT_FILES = {**templates.FONTS, **{n: f for n, f, _ in SCRIPT_FONTS.values()}}
-CAP_MAX_W = 960   # captions never run wider than this, whatever is said
+CAP_MAX_W = _px(960)   # captions never run wider than this, whatever is said
 
 
 class _Font:
@@ -205,15 +211,15 @@ def geometry(src_w, src_h, layout):
     if layout in ("blur", "fit"):
         fg_h = min(H, int(round(W * src_h / src_w / 2)) * 2)
     elif layout == "zoom":
-        fg_h = 1000
+        fg_h = _px(1000)
     else:
         fg_h = H
     top = (H - fg_h) // 2
     if layout in _FILLS:
-        return layout, fg_h, 300, 1380
+        return layout, fg_h, _px(300), _px(1380)
     if layout == "split":
-        return layout, fg_h, 230, H // 2        # captions sit on the line between the two people
-    return layout, fg_h, max(230, top - 190), min(1640, top + fg_h + 180)
+        return layout, fg_h, _px(230), H // 2        # captions sit on the line between the two people
+    return layout, fg_h, max(_px(230), top - _px(190)), min(_px(1640), top + fg_h + _px(180))
 
 
 def hook_scale(font) -> float:
@@ -231,7 +237,7 @@ def _hook_events(hook, dur, y, info=None, look=None):
         font, ink, boxc, boxed = look["font"], _bgr(look["color"]), _bgr(look["bgc"]), look["bg"]
     else:
         font, ink, boxc, boxed = HOOK["font"], HOOK["ink"], HOOK["box"], True
-    f, size = _Font.get(font), int(round((look.get("size", HOOK["size"]) if look else HOOK["size"]) * hook_scale(font)))
+    f, size = _Font.get(font), int(round((_px(look["size"]) if (look and "size" in look) else HOOK["size"]) * hook_scale(font)))
     text, emoji = split_hook(hook)
     if look and look.get("upper"):
         text = text.upper()
@@ -257,7 +263,7 @@ def _hook_events(hook, dur, y, info=None, look=None):
             break
     widest = max(widths(lines, size))
     if widest > HOOK["max_w"]:
-        size = max(40, int(size * HOOK["max_w"] / widest))
+        size = max(_px(40), int(size * HOOK["max_w"] / widest))
         widest = max(widths(lines, size))
     banner = (look or {}).get("banner") or "box"
     line_h = f.em(size) * 1.16
@@ -310,10 +316,10 @@ def _cap_style(cap):
     if not isinstance(cap, dict):
         cap = templates.legacy(cap if cap in STYLES else "bounce")["cap"]
     cap = templates.clean_look({"cap": cap})["cap"]
-    size = cap["size"]
+    size = _px(cap["size"])
     pop = cap["pop"] if cap["anim"] in ("pop", "bounce", "karaoke") else 100
     return {"font": cap["font"], "size": size, "base": _bgr(cap["color"]), "active": _bgr(cap["hi"]),
-            "strong": _bgr(cap["key"]), "outline": cap["outline"], "shadow": 4 if cap["shadow"] else 0,
+            "strong": _bgr(cap["key"]), "outline": _px(cap["outline"]), "shadow": _px(4) if cap["shadow"] else 0,
             "pop": pop, "upper": cap["upper"], "per": cap["per"], "anim": cap["anim"], "bg": cap["bg"], "bgc": _bgr(cap["bgc"])}
 
 
@@ -338,14 +344,14 @@ def _progress_events(dur: float, prog: dict | None) -> list[str]:
     """Render an animated TikTok/Reels-style top/bottom progress bar cleanly via libass vector drawing."""
     if not prog or not prog.get("show") or dur <= 0.2:
         return []
-    h = max(4, min(20, int(prog.get("height") or 8)))
+    h = _px(max(4, min(20, int(prog.get("height") or 8))))
     pos = prog.get("pos") or "bottom"
-    y0 = 14 if pos == "top" else (H - 14 - h)
+    y0 = _px(14) if pos == "top" else (H - _px(14) - h)
     y1 = y0 + h
     cy = (y0 + y1) / 2.0
-    pad_x = 18 if (prog.get("style") == "pill") else 0
+    pad_x = _px(18) if (prog.get("style") == "pill") else 0
     x0, x1 = pad_x, W - pad_x
-    r = min(h / 2.0, 10.0) if prog.get("style") in ("pill", "gradient") else 0.0
+    r = min(h / 2.0, float(_px(10))) if prog.get("style") in ("pill", "gradient") else 0.0
     col = _bgr(prog.get("color") or "FF8B33")
     bgc = _bgr(prog.get("bg") or "1C1E26")
     dur_ms = max(200, int(round(dur * 1000)))
@@ -548,12 +554,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return head + "\n".join(ev) + "\n"
 
 
-PIP_W = 380            # how wide the facecam is in the 1080-wide frame
-PIP_MARGIN = 26
-
-
-PIP_W = 380            # how wide the facecam is in the 1080-wide frame (the gameplay layout)
-PIP_MARGIN = 26
+PIP_W = _px(380)            # how wide the facecam is in the frame (scaled from 1080 design)
+PIP_MARGIN = _px(26)
 
 
 def _crop_x_expr(speaker_x=None, speaker_track=None) -> str | None:
@@ -603,16 +605,16 @@ def _filter(layout, fg_h, facecam=None, speaker_x=None, speaker_track=None, bg_f
         fx, fy, fw, fh = (int(v) for v in facecam)
         if fw > 8 and fh > 8:
             pip_h = max(2, int(round(PIP_W * fh / fw)))
-            return (f"[0:v]fps={config.OUT_FPS},split=2[base][fc];"
-                    f"[base]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[b];"
-                    f"[fc]crop={fw}:{fh}:{fx}:{fy},scale={PIP_W}:{pip_h},setsar=1[p];"
+            return (f"[0:v]split=2[base][fc];"
+                    f"[base]scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},setsar=1[b];"
+                    f"[fc]crop={fw}:{fh}:{fx}:{fy},scale={PIP_W}:{pip_h}:flags=lanczos,setsar=1[p];"
                     f"[b][p]overlay={W - PIP_W - PIP_MARGIN}:{PIP_MARGIN}[v0];")
     if layout == "crop" or (layout == "gameplay" and not facecam):
         cx_expr = _crop_x_expr(speaker_x=speaker_x, speaker_track=speaker_track)
         if cx_expr:
-            return (f"[0:v]fps={config.OUT_FPS},scale={W}:{H}:force_original_aspect_ratio=increase,"
+            return (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,"
                     f"crop={W}:{H}:{cx_expr}:0,setsar=1[v0];")
-    fill = f"[0:v]fps={config.OUT_FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
+    fill = f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}"
     if layout == "crop" or (layout == "gameplay" and not facecam):
         return fill + ",setsar=1[v0];"
     if layout == "left":
@@ -622,29 +624,30 @@ def _filter(layout, fg_h, facecam=None, speaker_x=None, speaker_track=None, bg_f
     if layout == "fit":
         grad = _bg_source(bg_fx, dur_clip, W, H, "[bg]")
         if grad:
-            return (f"{grad}[0:v]fps={config.OUT_FPS},scale={W}:{fg_h}:force_original_aspect_ratio=decrease[fg];"
+            return (f"{grad}[0:v]scale={W}:{fg_h}:force_original_aspect_ratio=decrease:flags=lanczos[fg];"
                     f"[bg][fg]overlay=(W-w)/2:(H-h)/2:shortest=1,setsar=1[v0];")
-        return f"[0:v]fps={config.OUT_FPS},scale={W}:{fg_h},pad={W}:{H}:0:(oh-ih)/2:black,setsar=1[v0];"
+        return f"[0:v]scale={W}:{fg_h}:flags=lanczos,pad={W}:{H}:0:(oh-ih)/2:black,setsar=1[v0];"
     if layout == "split":
         grad = _bg_source(bg_fx, dur_clip, W, H, "[bg]")
         if grad:
-            half = f"scale={W - 44}:{(H // 2) - 36}:force_original_aspect_ratio=increase,crop={W - 44}:{(H // 2) - 36}"
-            return (f"{grad}[0:v]fps={config.OUT_FPS},split=2[l][r];"
+            m_x, m_y = _px(22), _px(24)
+            half = f"scale={W - m_x * 2}:{(H // 2) - _px(36)}:force_original_aspect_ratio=increase:flags=lanczos,crop={W - m_x * 2}:{(H // 2) - _px(36)}"
+            return (f"{grad}[0:v]split=2[l][r];"
                     f"[l]crop=iw/2:ih:0:0,{half}[t];"
                     f"[r]crop=iw/2:ih:iw/2:0,{half}[u];"
-                    f"[bg][t]overlay=22:24:shortest=1[vtmp];"
-                    f"[vtmp][u]overlay=22:{(H // 2) + 12}:shortest=1,setsar=1[v0];")
-        half = f"scale={W}:{H // 2}:force_original_aspect_ratio=increase,crop={W}:{H // 2}"
-        return (f"[0:v]fps={config.OUT_FPS},split=2[l][r];[l]crop=iw/2:ih:0:0,{half}[t];"
+                    f"[bg][t]overlay={m_x}:{m_y}:shortest=1[vtmp];"
+                    f"[vtmp][u]overlay={m_x}:{(H // 2) + _px(12)}:shortest=1,setsar=1[v0];")
+        half = f"scale={W}:{H // 2}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H // 2}"
+        return (f"[0:v]split=2[l][r];[l]crop=iw/2:ih:0:0,{half}[t];"
                 f"[r]crop=iw/2:ih:iw/2:0,{half}[u];[t][u]vstack,setsar=1[v0];")
     grad = _bg_source(bg_fx, dur_clip, W, H, "[bg]")
     if grad:
-        return (f"{grad}[0:v]fps={config.OUT_FPS},scale={W}:{fg_h}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop={W}:{fg_h}[fg];"
+        return (f"{grad}[0:v]scale={W}:{fg_h}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{fg_h}[fg];"
                 f"[bg][fg]overlay=0:(H-h)/2:shortest=1,setsar=1[v0];")
-    return (f"[0:v]fps={config.OUT_FPS},split=2[a][b];"
-            f"[a]scale=180:320:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=180:320,boxblur=4:1,"
-            f"eq=brightness=-0.14:saturation=1.15,scale={W}:{H}:flags=fast_bilinear[bg];"
-            f"[b]scale={W}:{fg_h}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop={W}:{fg_h}[fg];"
+    return (f"[0:v]split=2[a][b];"
+            f"[a]scale=180:320:force_original_aspect_ratio=increase:flags=bilinear,crop=180:320,boxblur=4:1,"
+            f"eq=brightness=-0.14:saturation=1.15,scale={W}:{H}:flags=bicubic[bg];"
+            f"[b]scale={W}:{fg_h}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{fg_h}[fg];"
             f"[bg][fg]overlay=0:(H-h)/2,setsar=1[v0];")
 
 
@@ -652,7 +655,7 @@ def _hook_y(layout, hook_y, facecam=None):
     """Where the heading goes. In the gameplay layout the webcam sits in the top corner, so a heading
     across the top would run under it: it goes just below the picture instead."""
     if layout == "gameplay" and facecam and len(facecam) == 4 and facecam[2] > 8:
-        return PIP_MARGIN + int(round(PIP_W * facecam[3] / facecam[2])) + 32
+        return PIP_MARGIN + int(round(PIP_W * facecam[3] / facecam[2])) + _px(32)
     return hook_y
 
 
@@ -691,7 +694,7 @@ def cam_frame(cam, look_style, out_dir: Path, name: str) -> dict:
     """The pictures that give the cam its rounded corners and border, made for this box: {"mask": the shape (white
     where the cam shows), "border": the outline on a clear background}; empty when the style has neither."""
     st = look_style or {}
-    r, bw, out = int(st.get("r") or 0), int(st.get("bw") or 0), {}
+    r, bw, out = int(st.get("r") or 0), _px(int(st.get("bw") or 0)), {}
     if not (r or bw):
         return out
     from PIL import Image, ImageDraw
@@ -719,24 +722,24 @@ def cam_filter(cam, layout, fg_h, crop="", frame=None):
     cam is stacked), and the cam cut from the source, filling its box. `frame`: {"mask": input index, "border":
     input index} of the pictures that round its corners and draw its border."""
     frame = frame or {}
-    fps = config.OUT_FPS
     if cam["stack"]:
         gy, gh = (cam["bh"], H - cam["bh"]) if cam["by"] == 0 else (0, cam["by"])
-        game = (f"[s0]{crop}fps={fps},format=yuv420p,scale={W}:{gh}:force_original_aspect_ratio=increase,crop={W}:{gh},"
+        game = (f"[s0]{crop}scale={W}:{gh}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{gh},"
                 f"pad={W}:{H}:0:{gy}:black,setsar=1[vg];")
     else:
         game = _filter(layout, fg_h).replace("[0:v]", "[s0]" + crop, 1).replace("[v0];", "[vg];")
     return ("[0:v]split=2[s0][s1];" + game +
-            f"[s1]fps={fps},format=yuv420p,crop={cam['sw']}:{cam['sh']}:{cam['sx']}:{cam['sy']},"
-            f"scale={cam['bw']}:{cam['bh']}:force_original_aspect_ratio=increase,crop={cam['bw']}:{cam['bh']},setsar=1"
-            + (f",format=rgba[cr];[{frame['mask']}:v]format=gray,scale={cam['bw']}:{cam['bh']}[cmk];[cr][cmk]alphamerge[cm];"
+            f"[s1]crop={cam['sw']}:{cam['sh']}:{cam['sx']}:{cam['sy']},"
+            f"scale={cam['bw']}:{cam['bh']}:force_original_aspect_ratio=increase:flags=lanczos,crop={cam['bw']}:{cam['bh']},setsar=1"
+            + (f",format=rgba[cr];[{frame['mask']}:v]format=gray,scale={cam['bw']}:{cam['bh']}:flags=lanczos[cmk];[cr][cmk]alphamerge[cm];"
                if "mask" in frame else "[cm];")
             + (f"[vg][cm]overlay={cam['bx']}:{cam['by']}:shortest=1[vc];[vc][{frame['border']}:v]overlay={cam['bx']}:{cam['by']}:shortest=1[v0];"
                if "border" in frame else f"[vg][cm]overlay={cam['bx']}:{cam['by']}:shortest=1[v0];"))
 
 
-LOGO_BOX = {"s": (220, 70), "m": (320, 100), "l": (420, 130)}          # the most room a logo gets, by size
-LOGO_AT = {"tl": "44:56", "tc": "(W-w)/2:56", "tr": "W-w-44:56", "bl": "44:H-h-300", "bc": "(W-w)/2:H-h-300", "br": "W-w-44:H-h-300"}
+LOGO_BOX = {"s": (_px(220), _px(70)), "m": (_px(320), _px(100)), "l": (_px(420), _px(130))}
+LOGO_AT = {"tl": f"{_px(44)}:{_px(56)}", "tc": f"(W-w)/2:{_px(56)}", "tr": f"W-w-{_px(44)}:{_px(56)}",
+           "bl": f"{_px(44)}:H-h-{_px(300)}", "bc": f"(W-w)/2:H-h-{_px(300)}", "br": f"W-w-{_px(44)}:H-h-{_px(300)}"}
 LOGO_STILL, LOGO_MOVING = (".png", ".jpg", ".jpeg", ".webp"), (".gif", ".mp4", ".mov", ".webm")
 
 
@@ -794,7 +797,7 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
     hook_y = _hook_y(layout, hook_y, face)
     if cam and cam["stack"]:              # cam above or below the game: captions on the line between, heading in the game
         cap_y = cam["seam"]
-        hook_y = H - 380 if cam["by"] == 0 else 300
+        hook_y = H - _px(380) if cam["by"] == 0 else _px(300)
     if look["cap"]["y"] is not None:                     # the template puts the captions somewhere of its own
         cap_y = int(H * look["cap"]["y"] / 100)
     if look["hook"]["y"] is not None:
@@ -920,12 +923,12 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
     wm = str(extras.get("watermark") or "").strip()[:40]
     if wm:
         wm_txt = wm.replace(":", r"\:").replace("'", "")
-        fc += f";[{last}]drawtext=fontfile=f/Poppins-ExtraBold.ttf:text='{wm_txt}':fontsize=30:fontcolor=white@0.48:x=36:y=H-130:shadowcolor=black@0.45:shadowx=2:shadowy=2[vwm]"
+        fc += f";[{last}]drawtext=fontfile=f/Poppins-ExtraBold.ttf:text='{wm_txt}':fontsize={_px(30)}:fontcolor=white@0.48:x={_px(36)}:y=H-{_px(130)}:shadowcolor=black@0.45:shadowx={_px(2)}:shadowy={_px(2)}[vwm]"
         last = "vwm"
     outro = str(extras.get("outro_text") or "").strip()[:80]
     if outro:
         ot_txt = outro.replace(":", r"\:").replace("'", "")
-        fc += f";[{last}]drawbox=x=0:y=0:w=iw:h=ih:color=black@0.72:t=fill:enable='gte(t,{max(0.5, dur_clip - 1.4):.2f})',drawtext=fontfile=f/Poppins-ExtraBold.ttf:text='{ot_txt}':fontsize=52:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2:enable='gte(t,{max(0.5, dur_clip - 1.4):.2f})'[vout]"
+        fc += f";[{last}]drawbox=x=0:y=0:w=iw:h=ih:color=black@0.72:t=fill:enable='gte(t,{max(0.5, dur_clip - 1.4):.2f})',drawtext=fontfile=f/Poppins-ExtraBold.ttf:text='{ot_txt}':fontsize={_px(52)}:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2:enable='gte(t,{max(0.5, dur_clip - 1.4):.2f})'[vout]"
         last = "vout"
     if post_fx:
         fc += f";[{last}]{','.join(post_fx)}[vfade]"

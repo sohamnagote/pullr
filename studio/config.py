@@ -296,7 +296,7 @@ def _read_google_client() -> tuple:
 
 # ---------------------------------------------------------------- video
 MAX_SOURCE_HEIGHT = 1080
-OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
+OUT_W, OUT_H, OUT_FPS = 2160, 3840, 30
 
 
 # The release people are told about: the What's new pop-up (web/index.html WN_VER is the same string), the bell
