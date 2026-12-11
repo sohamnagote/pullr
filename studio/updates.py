@@ -156,7 +156,8 @@ def set_auto(on: bool):
 
 def _git(*args, timeout=300) -> str:
     r = subprocess.run(["git", *args], cwd=config.ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+                       timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or "git failed")
     return r.stdout.strip()
@@ -190,7 +191,8 @@ def _starts_ok():
     """Does the new code at least load? Tried in a separate process with an empty, throwaway data folder."""
     with tempfile.TemporaryDirectory(prefix="pc-update-", ignore_cleanup_errors=True) as d:
         r = subprocess.run([sys.executable, "-c", "import studio.server"], cwd=config.ROOT, capture_output=True, text=True,
-                           timeout=180, env={**os.environ, "PEAKCUT_DATA": d, "PEAKCUT_UPDATE_CHECK": "0", "DATABASE_URL": ""})
+                           timeout=180, env={**os.environ, "PEAKCUT_DATA": d, "PEAKCUT_UPDATE_CHECK": "0", "DATABASE_URL": ""},
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode != 0:
         raise RuntimeError("The new version did not start, so the one you had was kept.")
 
@@ -207,7 +209,8 @@ def _download():
         if _git("diff", "--name-only", old, new, "--", "requirements.txt", timeout=60):
             _inst["doing"] = "Installing what it needs"
             r = subprocess.run([sys.executable, "-m", "pip", "install", "-r", "requirements.txt"], cwd=config.ROOT,
-                               capture_output=True, text=True, timeout=1800)
+                               capture_output=True, text=True, timeout=1800,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if r.returncode != 0:
                 raise RuntimeError("Installing the requirements failed: " + (r.stderr or "").strip()[-200:])
         _inst["doing"] = "Checking the new version"
@@ -228,9 +231,8 @@ def _restart():
         os.chdir(config.ROOT)
         os.execve(sys.executable, args, env)
     import ctypes
-    seen = bool(ctypes.windll.kernel32.GetConsoleWindow()) and bool(sys.stdout and sys.stdout.isatty())
     subprocess.Popen(args, cwd=config.ROOT, env=env,
-                     creationflags=subprocess.CREATE_NEW_CONSOLE if seen else subprocess.CREATE_NO_WINDOW)
+                     creationflags=subprocess.CREATE_NO_WINDOW)
     os._exit(0)
 
 

@@ -60,7 +60,7 @@ def _frames(path: str | Path, count: int = MAX_FRAMES) -> np.ndarray:
             ["ffmpeg", "-v", "error", "-i", str(path),
              "-vf", f"fps={rate:.4f},scale={W}:{H},format=gray",
              "-frames:v", str(count), "-f", "rawvideo", "-"],
-            capture_output=True, timeout=180)
+            capture_output=True, timeout=180, creationflags=_no_window())
     except Exception:  # noqa: BLE001 - no ffmpeg or an unreadable file: no facecam, not a failure
         return np.zeros((0, H, W), dtype=np.uint8)
     raw = proc.stdout or b""
@@ -240,7 +240,7 @@ def _duration(path: str | Path) -> float:
     try:
         proc = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
                                "-of", "default=nw=1:nk=1", str(path)],
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, timeout=60, creationflags=_no_window())
         return float((proc.stdout or "").strip() or 0)
     except Exception:  # noqa: BLE001
         return 0.0
@@ -273,7 +273,7 @@ def _peaks(profile: np.ndarray, limit: int) -> list[tuple[int, float]]:
 def _size(path: str | Path) -> tuple[int, int]:
     proc = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
                            "-show_entries", "stream=width,height", "-of", "default=nw=1", str(path)],
-                          capture_output=True, text=True, timeout=60)
+                          capture_output=True, text=True, timeout=60, creationflags=_no_window())
     w = h = 0
     for line in (proc.stdout or "").splitlines():
         if "=" not in line:
@@ -375,7 +375,7 @@ def _full_frame(path: str | Path) -> np.ndarray | None:
         raw = subprocess.run(
             ["ffmpeg", "-v", "error", "-ss", f"{max(0.0, _duration(path) / 2.0):.1f}", "-i", str(path),
              "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
-            capture_output=True, timeout=120).stdout or b""
+            capture_output=True, timeout=120, creationflags=_no_window()).stdout or b""
     except Exception:  # noqa: BLE001
         return None
     if len(raw) < w * h:
@@ -459,7 +459,7 @@ def _frame_jpeg(path: str | Path, width: int = 768) -> bytes:
             ["ffmpeg", "-v", "error", "-ss", f"{max(0.0, _duration(path) / 2.0):.1f}", "-i", str(path),
              "-frames:v", "1", "-vf", f"scale={width}:-2", "-pix_fmt", "yuvj420p", "-q:v", "4",
              "-f", "image2pipe", "-vcodec", "mjpeg", "-"],
-            capture_output=True, timeout=120).stdout or b""
+            capture_output=True, timeout=120, creationflags=_no_window()).stdout or b""
     except Exception:  # noqa: BLE001
         return b""
 

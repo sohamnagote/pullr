@@ -41,6 +41,7 @@ def motion_map(path: str | Path, bucket: float = 2.0) -> list[tuple[float, float
              "-vf", "tblend=all_mode=difference,signalstats,metadata=print:file=-",
              "-an", "-f", "null", "-"],
             capture_output=True, text=True, timeout=900,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except Exception:  # noqa: BLE001 - a missing ffmpeg must not stop a job
         return []

@@ -664,8 +664,10 @@ def run_benchmark(audio_path: Path, reference_transcript: str, lang: str = "en")
     data, sr = sf.read(str(audio_path), dtype="int16")
     if sr != 16000:
         import subprocess
+        from . import media as _media
         tmp_wav = audio_path.parent / "bench_16k.wav"
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(audio_path), "-ar", "16000", "-ac", "1", str(tmp_wav)])
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(audio_path), "-ar", "16000", "-ac", "1", str(tmp_wav)],
+                       creationflags=_media.NO_WINDOW)
         data, sr = sf.read(str(tmp_wav), dtype="int16")
         tmp_wav.unlink(missing_ok=True)
 

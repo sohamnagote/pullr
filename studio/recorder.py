@@ -55,7 +55,8 @@ def _round(d: Path, procs: dict, ending: dict, last_beat: float, born: float) ->
             continue
         cmd = adskip.prepare(cmd)                  # Twitch read through the ad-skipping relay, here next to ffmpeg
         with open(cwd.parent / "ffmpeg.log", "ab") as errlog:
-            p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.DEVNULL, stderr=errlog)
+            p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.DEVNULL, stderr=errlog,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         procs[jid] = (run, p)
         ending.pop(jid, None)
         capture._write(d / f"{jid}.state.json", {"run": run, "running": True, "pid": p.pid, "beat": now, "started": now})

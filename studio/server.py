@@ -11,7 +11,13 @@ import math
 import os
 import re
 import shutil
+import sys
 import threading
+
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
 import time
 import traceback
 from pathlib import Path
@@ -4385,7 +4391,9 @@ def _enable_console_file_tee():
         def isatty(self):
             return bool(self.stream and hasattr(self.stream, "isatty") and self.stream.isatty())
         def fileno(self):
-            return self.stream.fileno()
+            if self.stream and hasattr(self.stream, "fileno"):
+                return self.stream.fileno()
+            raise OSError("No underlying stream")
     if os.environ.get("PULLR_CONSOLE_TEE") == "1":
         sys.stdout = _Tee(sys.stdout, log_dir / "backend.log")
         sys.stderr = _Tee(sys.stderr, log_dir / "backend_error.log")

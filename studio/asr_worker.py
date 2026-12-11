@@ -10,8 +10,14 @@ It holds nothing: no accounts, no files, no database. It only answers on the pri
 that know the shared secret."""
 import hmac
 import os
+import sys
 import threading
 import time
+
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 import numpy as np
 import uvicorn

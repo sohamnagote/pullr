@@ -239,7 +239,7 @@ namespace KlypStudioDesktop
                     }
                 }
 
-                if (!FindPythonRuntime(headless, out _pythonExe, out _sitePackages))
+                if (!FindPythonRuntime(true, out _pythonExe, out _sitePackages))
                 {
                     SetState("Failed", 0);
                     string msg = "KLYP STUDIO Python runtime could not be found in:\n" + _installDir + "\n\nPlease reinstall KLYP STUDIO using Install-KLYP-STUDIO.ps1 or KLYP-STUDIO-Setup.exe.";
@@ -288,6 +288,11 @@ namespace KlypStudioDesktop
                                     MessageBox.Show(msg, "KLYP STUDIO Startup Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
                                     ShutdownAndExit();
                                 }));
+                            }
+                            else
+                            {
+                                MessageBox.Show(msg, "KLYP STUDIO Startup Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                                ShutdownAndExit();
                             }
                             return;
                         }
@@ -882,36 +887,18 @@ namespace KlypStudioDesktop
             _backendPyPid = 0;
             _cmdPid = 0;
 
-            ProcessStartInfo psi;
-            if (headless)
+            var psi = new ProcessStartInfo
             {
-                psi = new ProcessStartInfo
-                {
-                    FileName = pythonExe,
-                    Arguments = "-m studio.server",
-                    WorkingDirectory = _appRoot,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    StandardOutputEncoding = Encoding.UTF8,
-                    StandardErrorEncoding = Encoding.UTF8,
-                };
-            }
-            else
-            {
-                // Independent independent Windows CMD process displaying live backend startup and runtime logs
-                string cmdArgs = "/d /c \"title KLYP STUDIO Backend Console (127.0.0.1:" + port + ") && \"" + pythonExe + "\" -m studio.server\"";
-                psi = new ProcessStartInfo
-                {
-                    FileName = Environment.GetEnvironmentVariable("COMSPEC") ?? "cmd.exe",
-                    Arguments = cmdArgs,
-                    WorkingDirectory = _appRoot,
-                    UseShellExecute = false,
-                    CreateNoWindow = false,
-                    WindowStyle = ProcessWindowStyle.Normal,
-                };
-            }
+                FileName = pythonExe,
+                Arguments = "-m studio.server",
+                WorkingDirectory = _appRoot,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+            };
 
             string pyPath = string.IsNullOrEmpty(sitePackages) ? _appRoot : (sitePackages + ";" + _appRoot);
             psi.EnvironmentVariables["PYTHONPATH"] = pyPath;
@@ -923,7 +910,6 @@ namespace KlypStudioDesktop
             psi.EnvironmentVariables["PULLR_STORAGE_FILE"] = _storageFile;
             psi.EnvironmentVariables["PULLR_ENV_FILE"] = _envFile;
             psi.EnvironmentVariables["PULLR_CONTROL_TOKEN"] = controlToken;
-            psi.EnvironmentVariables["PULLR_CONSOLE_TEE"] = "1";
             psi.EnvironmentVariables["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1";
 
             if (!File.Exists(_storageFile))
@@ -940,30 +926,20 @@ namespace KlypStudioDesktop
             }
 
             _backendProc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            if (headless)
+            _backendProc.OutputDataReceived += (s, e) =>
             {
-                _backendProc.OutputDataReceived += (s, e) =>
-                {
-                    if (!string.IsNullOrEmpty(e.Data)) AppendBackendLog(_backendLog, e.Data);
-                };
-                _backendProc.ErrorDataReceived += (s, e) =>
-                {
-                    if (!string.IsNullOrEmpty(e.Data)) AppendBackendLog(_backendErrLog, e.Data);
-                };
-            }
+                if (!string.IsNullOrEmpty(e.Data)) AppendBackendLog(_backendLog, e.Data);
+            };
+            _backendProc.ErrorDataReceived += (s, e) =>
+            {
+                if (!string.IsNullOrEmpty(e.Data)) AppendBackendLog(_backendErrLog, e.Data);
+            };
 
-            Log("INFO", "Launching backend (" + (headless ? "headless" : "CMD console") + "): " + pythonExe + " -m studio.server on 127.0.0.1:" + port);
+            Log("INFO", "Launching windowless backend: " + pythonExe + " -m studio.server on 127.0.0.1:" + port);
             if (!_backendProc.Start()) return false;
 
-            if (headless)
-            {
-                _backendProc.BeginOutputReadLine();
-                _backendProc.BeginErrorReadLine();
-            }
-            else
-            {
-                _cmdPid = _backendProc.Id;
-            }
+            _backendProc.BeginOutputReadLine();
+            _backendProc.BeginErrorReadLine();
 
             for (int i = 0; i < 300; i++)
             {
@@ -985,12 +961,35 @@ namespace KlypStudioDesktop
             return false;
         }
 
+        private const long MaxLogBytes = 5 * 1024 * 1024;
+        private const int MaxLogBackups = 3;
+
+        private static void RotateLogIfNeeded(string path)
+        {
+            try
+            {
+                var fi = new FileInfo(path);
+                if (!fi.Exists || fi.Length < MaxLogBytes) return;
+                string oldest = path + "." + MaxLogBackups;
+                if (File.Exists(oldest)) File.Delete(oldest);
+                for (int i = MaxLogBackups - 1; i >= 1; i--)
+                {
+                    string src = path + "." + i;
+                    string dst = path + "." + (i + 1);
+                    if (File.Exists(src)) File.Move(src, dst);
+                }
+                File.Move(path, path + ".1");
+            }
+            catch { }
+        }
+
         private static void AppendBackendLog(string path, string line)
         {
             try
             {
                 lock (_logLock)
                 {
+                    RotateLogIfNeeded(path);
                     File.AppendAllText(path, line + Environment.NewLine, Encoding.UTF8);
                 }
             }
@@ -1254,7 +1253,7 @@ namespace KlypStudioDesktop
                 {
                     Process.Start(new ProcessStartInfo("explorer.exe", _dataDir) { UseShellExecute = true });
                 });
-                menu.Items.Add("Open Logs Folder", null, (s, e) =>
+                menu.Items.Add("Open logs", null, (s, e) =>
                 {
                     Process.Start(new ProcessStartInfo("explorer.exe", _logDir) { UseShellExecute = true });
                 });
@@ -1292,6 +1291,32 @@ namespace KlypStudioDesktop
             Application.Exit();
         }
 
+        private static void KillProcessTree(int pid)
+        {
+            if (pid <= 0) return;
+            try
+            {
+                var tk = new ProcessStartInfo
+                {
+                    FileName = "taskkill.exe",
+                    Arguments = "/F /T /PID " + pid,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+                using (var p = Process.Start(tk))
+                {
+                    if (p != null) p.WaitForExit(3000);
+                }
+            }
+            catch { }
+            try
+            {
+                var proc = Process.GetProcessById(pid);
+                if (!proc.HasExited) proc.Kill();
+            }
+            catch { }
+        }
+
         private static void KillOwnedBackendProcesses()
         {
             if (_backendPyPid > 0)
@@ -1300,17 +1325,7 @@ namespace KlypStudioDesktop
                 {
                     var py = Process.GetProcessById(_backendPyPid);
                     if (!py.HasExited && py.ProcessName.ToLowerInvariant().Contains("python"))
-                        py.Kill();
-                }
-                catch { }
-            }
-            if (_cmdPid > 0)
-            {
-                try
-                {
-                    var cmd = Process.GetProcessById(_cmdPid);
-                    if (!cmd.HasExited && cmd.ProcessName.ToLowerInvariant() == "cmd")
-                        cmd.Kill();
+                        KillProcessTree(_backendPyPid);
                 }
                 catch { }
             }
@@ -1319,8 +1334,8 @@ namespace KlypStudioDesktop
                 try
                 {
                     string pn = _backendProc.ProcessName.ToLowerInvariant();
-                    if (pn.Contains("python") || pn == "cmd")
-                        _backendProc.Kill();
+                    if (pn.Contains("python"))
+                        KillProcessTree(_backendProc.Id);
                 }
                 catch { }
             }
@@ -1410,17 +1425,7 @@ namespace KlypStudioDesktop
                 {
                     var p = Process.GetProcessById(pid);
                     if (!p.HasExited && p.ProcessName.ToLowerInvariant().Contains("python"))
-                        p.Kill();
-                }
-                catch { }
-            }
-            if (cmdPid > 0 && IsProcessAlive(cmdPid))
-            {
-                try
-                {
-                    var cp = Process.GetProcessById(cmdPid);
-                    if (!cp.HasExited && cp.ProcessName.ToLowerInvariant() == "cmd")
-                        cp.Kill();
+                        KillProcessTree(pid);
                 }
                 catch { }
             }
