@@ -116,7 +116,7 @@ def _startup():
             f.unlink()
         except OSError:
             pass
-    render.install_fonts()
+    threading.Thread(target=lambda: _quiet(render.install_fonts), daemon=True, name="fonts_init").start()
     if _tools.missing():
         print("\n  " + _tools.HELP + "\n", flush=True)
     if not transcribe.REMOTE and config.env("PEAKCUT_FETCH_MODEL", "1") != "0":     # the speech model: fetched now, in the background, if it was never downloaded
@@ -131,26 +131,14 @@ def _startup():
     import sys as _sys_mod
     if ("unittest" not in _sys_mod.modules and "pytest" not in _sys_mod.modules) or config.env("PEAKCUT_WARMUP", "0") == "1":
         discover.warm_up()
-    def _warm_gpu():
+    def _probe_hw():
         try:
-            from . import engine_transcribe, performance
+            from . import performance
             caps = performance.probe_capabilities()
             print(f"  [KLYP STUDIO] GPU/CUDA: ready={caps.get('cuda_ready')} | encoder={caps.get('active_video_encoder')} | {caps.get('cuda_reason')}", flush=True)
-            if config.env("PEAKCUT_FETCH_MODEL", "1") == "0":
-                return
-            if ("unittest" in _sys_mod.modules or "pytest" in _sys_mod.modules) and config.env("PEAKCUT_WARMUP", "0") != "1":
-                return
-            cfg = engine_transcribe.get_transcription_settings()
-            if cfg.get("engine", "whisper").lower() == "whisper" and performance.mode() not in ("battery_saver", "efficiency"):
-                eff_sz = engine_transcribe.resolve_best_model_size(cfg.get("model_size", "auto"))
-                if caps.get("cuda_ready") and engine_transcribe._whisper_model_dirs(eff_sz):
-                    engine_transcribe.get_whisper_model(
-                        cfg.get("model_size", "auto"),
-                        cfg.get("compute_type", "int8_float16"),
-                    )
         except Exception as e:
-            diagnostics.record_error(endpoint="startup", method="INTERNAL", err=e, stage="gpu_warmup")
-    threading.Thread(target=_warm_gpu, daemon=True, name="gpu_warmup").start()
+            diagnostics.record_error(endpoint="startup", method="INTERNAL", err=e, stage="gpu_probe")
+    threading.Thread(target=_probe_hw, daemon=True, name="gpu_probe").start()
     print(f"  [KLYP STUDIO] Backend initialized | Data: {config.DATA_DIR} | Ready on {config.PUBLIC_URL}", flush=True)
 
 

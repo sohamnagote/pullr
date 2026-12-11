@@ -42,8 +42,8 @@ namespace KlypStudioDesktop
         private static NotifyIcon _trayIcon;
         private static ToolStripMenuItem _statusTrayItem;
         private static ToolStripMenuItem _keepTrayItem;
+        private static ToolStripMenuItem _startWinTrayItem;
         private static bool _minimizeToTrayOnClose = true;
-        private static bool _trayHintShown = false;
         private static int _activeVideos = 0;
         private static int _activeClips = 0;
         private static int _lastAlertId = 0;
@@ -250,33 +250,57 @@ namespace KlypStudioDesktop
                 _controlToken = Guid.NewGuid().ToString("N");
 
                 SetState("Initializing", port);
-                if (!StartBackend(_pythonExe, _sitePackages, _ffmpegDir, port, _controlToken, headless))
-                {
-                    SetState("Failed", port);
-                    string errTail = ReadLogTail(_backendErrLog, 18);
-                    string msg = "KLYP STUDIO backend failed to start on 127.0.0.1:" + port + ".\n\nCheck logs at:\n" + _backendErrLog +
-                                 (string.IsNullOrEmpty(errTail) ? "" : "\n\nDetails:\n" + errTail);
-                    Log("ERROR", "Backend startup failed on port " + port);
-                    if (!headless) MessageBox.Show(msg, "KLYP STUDIO Startup Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    ShutdownGracefully();
-                    return 1;
-                }
-
-                SetState("Ready", port);
-                WriteLockAndPid(_backendPyPid > 0 ? _backendPyPid : _backendProc.Id, _cmdPid, port, _controlToken, _backendState);
-                Log("INFO", "Backend ready on http://127.0.0.1:" + port + " (PythonPID=" + _backendPyPid + ", WrapperPID=" + _backendProc.Id + ")");
-
-                SetupTrayIcon();
-
                 if (!headless)
                 {
                     StartFocusPipeServer();
-                    string appUrl = "http://127.0.0.1:" + port + "/app/videos";
-                    OpenOrFocusMainWindow(appUrl);
-                    Log("INFO", "Frontend opened in native WebView2 window.");
+                    SetupTrayIcon();
+                    ShowSplashWindow();
+                    var bgThread = new Thread(() =>
+                    {
+                        if (!StartBackend(_pythonExe, _sitePackages, _ffmpegDir, port, _controlToken, false))
+                        {
+                            SetState("Failed", port);
+                            string errTail = ReadLogTail(_backendErrLog, 18);
+                            string msg = "KLYP STUDIO backend failed to start on 127.0.0.1:" + port + ".\n\nCheck logs at:\n" + _backendErrLog +
+                                         (string.IsNullOrEmpty(errTail) ? "" : "\n\nDetails:\n" + errTail);
+                            Log("ERROR", "Backend startup failed on port " + port);
+                            if (_mainForm != null && !_mainForm.IsDisposed)
+                            {
+                                _mainForm.BeginInvoke(new Action(() =>
+                                {
+                                    MessageBox.Show(msg, "KLYP STUDIO Startup Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                                    ShutdownAndExit();
+                                }));
+                            }
+                            return;
+                        }
+                        SetState("Ready", port);
+                        WriteLockAndPid(_backendPyPid > 0 ? _backendPyPid : _backendProc.Id, _cmdPid, port, _controlToken, _backendState);
+                        Log("INFO", "Backend ready on http://127.0.0.1:" + port + " (PythonPID=" + _backendPyPid + ", WrapperPID=" + _backendProc.Id + ")");
+                        string appUrl = "http://127.0.0.1:" + port + "/app/videos";
+                        OpenOrFocusMainWindow(appUrl);
+                        SetState("Running", port);
+                        WriteLockAndPid(_backendPyPid > 0 ? _backendPyPid : _backendProc.Id, _cmdPid, port, _controlToken, _backendState);
+                        Log("INFO", "Frontend loaded in native WebView2 window.");
+                    }) { IsBackground = true, Name = "BackendBoot" };
+                    bgThread.Start();
                 }
-                SetState("Running", port);
-                WriteLockAndPid(_backendPyPid > 0 ? _backendPyPid : _backendProc.Id, _cmdPid, port, _controlToken, _backendState);
+                else
+                {
+                    if (!StartBackend(_pythonExe, _sitePackages, _ffmpegDir, port, _controlToken, true))
+                    {
+                        SetState("Failed", port);
+                        Log("ERROR", "Backend startup failed on port " + port);
+                        ShutdownGracefully();
+                        return 1;
+                    }
+                    SetState("Ready", port);
+                    WriteLockAndPid(_backendPyPid > 0 ? _backendPyPid : _backendProc.Id, _cmdPid, port, _controlToken, _backendState);
+                    Log("INFO", "Backend ready on http://127.0.0.1:" + port + " (PythonPID=" + _backendPyPid + ", WrapperPID=" + _backendProc.Id + ")");
+                    SetupTrayIcon();
+                    SetState("Running", port);
+                    WriteLockAndPid(_backendPyPid > 0 ? _backendPyPid : _backendProc.Id, _cmdPid, port, _controlToken, _backendState);
+                }
             }
 
             // Lifecycle monitor: backend health, crash auto-restart, and Brave window close
@@ -391,6 +415,39 @@ namespace KlypStudioDesktop
             WriteLockAndPid(_backendPyPid > 0 ? _backendPyPid : _backendProc.Id, _cmdPid, _activePort, _controlToken, _backendState);
             Log("INFO", "Backend recovered cleanly (PythonPID=" + _backendPyPid + ").");
             return true;
+        }
+
+        private static bool IsStartWithWindowsEnabled()
+        {
+            try
+            {
+                using (var rk = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", false))
+                {
+                    return rk != null && rk.GetValue("KLYP STUDIO") != null;
+                }
+            }
+            catch { return false; }
+        }
+
+        private static void SetStartWithWindows(bool enable)
+        {
+            try
+            {
+                using (var rk = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
+                {
+                    if (rk == null) return;
+                    if (enable)
+                    {
+                        string exe = Path.Combine(_installDir, "KLYP-STUDIO.exe");
+                        rk.SetValue("KLYP STUDIO", "\"" + exe + "\" --headless");
+                    }
+                    else
+                    {
+                        rk.DeleteValue("KLYP STUDIO", false);
+                    }
+                }
+            }
+            catch { }
         }
 
         private static void SetState(string state, int port)
@@ -960,11 +1017,38 @@ namespace KlypStudioDesktop
             }
         }
 
+        private const string SPLASH_HTML = "<!doctype html><html><head><meta charset='utf-8'><style>" +
+            "html,body{margin:0;height:100%;background:#000;color:#eef2f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;display:grid;place-items:center;overflow:hidden;user-select:none}" +
+            ".box{display:flex;flex-direction:column;align-items:center;gap:18px;text-align:center}" +
+            ".bar{width:180px;height:3px;background:rgba(255,255,255,0.12);border-radius:99px;overflow:hidden}" +
+            ".bar i{display:block;height:100%;width:45%;background:linear-gradient(90deg,#a3e635,#38bdf8);border-radius:99px;animation:s 1.1s ease-in-out infinite}" +
+            "@keyframes s{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}" +
+            "p{margin:0;font-size:13px;color:#9ba6b8;letter-spacing:.3px}" +
+            "</style></head><body><div class='box'>" +
+            "<svg width='72' height='72' viewBox='0 0 128 128' fill='none'><rect x='4' y='4' width='120' height='120' rx='30' fill='#090B10' stroke='rgba(255,255,255,0.22)' stroke-width='3'/><rect x='32' y='28' width='16' height='72' rx='8' fill='#F8FAFC'/><path d='M56 64 L88 30 C92 26 98 28 98 34 L98 44 L72 64 L98 84 L98 94 C98 100 92 102 88 98 Z' fill='#A3E635'/></svg>" +
+            "<div style='font-size:20px;font-weight:800;letter-spacing:1.5px'>KLYP <span style='color:#A3E635'>STUDIO</span></div>" +
+            "<div class='bar'><i></i></div><p>Starting studio engine…</p></div></body></html>";
+
+        private static void ShowSplashWindow()
+        {
+            if (_mainForm == null || _mainForm.IsDisposed)
+            {
+                string wvDir = Path.Combine(_dataRoot, "webview2-profile");
+                Directory.CreateDirectory(wvDir);
+                string icoPath = Path.Combine(_installDir, "klyp-studio.ico");
+                _mainForm = new KlypMainForm(wvDir, icoPath);
+                _mainForm.NavigateHtml(SPLASH_HTML);
+                _mainForm.Show();
+                _mainForm.Activate();
+            }
+        }
+
         private sealed class KlypMainForm : Form
         {
             private readonly WebView2 _wv;
             private readonly string _profileDir;
             private string _pendingUrl;
+            private string _pendingHtml;
             private bool _wvReady = false;
 
             public KlypMainForm(string profileDir, string icoPath)
@@ -1018,6 +1102,12 @@ namespace KlypStudioDesktop
                     {
                         _wv.CoreWebView2.Navigate(_pendingUrl);
                         _pendingUrl = null;
+                        _pendingHtml = null;
+                    }
+                    else if (!string.IsNullOrEmpty(_pendingHtml))
+                    {
+                        _wv.CoreWebView2.NavigateToString(_pendingHtml);
+                        _pendingHtml = null;
                     }
                 }
                 catch (Exception ex)
@@ -1032,10 +1122,20 @@ namespace KlypStudioDesktop
             public void NavigateTo(string url)
             {
                 if (string.IsNullOrEmpty(url)) return;
+                _pendingHtml = null;
                 if (_wvReady && _wv.CoreWebView2 != null)
                     _wv.CoreWebView2.Navigate(url);
                 else
                     _pendingUrl = url;
+            }
+
+            public void NavigateHtml(string html)
+            {
+                if (string.IsNullOrEmpty(html)) return;
+                if (_wvReady && _wv.CoreWebView2 != null)
+                    _wv.CoreWebView2.NavigateToString(html);
+                else
+                    _pendingHtml = html;
             }
 
             private void OnFormClosing(object sender, FormClosingEventArgs e)
@@ -1128,6 +1228,9 @@ namespace KlypStudioDesktop
                 _keepTrayItem = new ToolStripMenuItem("Keep Running in Tray on Window Close") { Checked = _minimizeToTrayOnClose, CheckOnClick = true };
                 _keepTrayItem.CheckedChanged += (s, e) => { _minimizeToTrayOnClose = _keepTrayItem.Checked; };
                 menu.Items.Add(_keepTrayItem);
+                _startWinTrayItem = new ToolStripMenuItem("Start with Windows") { Checked = IsStartWithWindowsEnabled(), CheckOnClick = true };
+                _startWinTrayItem.CheckedChanged += (s, e) => { SetStartWithWindows(_startWinTrayItem.Checked); };
+                menu.Items.Add(_startWinTrayItem);
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add("Open Data Folder", null, (s, e) =>
                 {
