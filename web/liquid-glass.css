@@ -205,14 +205,14 @@
   --lg-shadow-3: 0 16px 40px rgba(0, 0, 0, 0.56);
   --lg-shadow-4: 0 32px 76px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.10);
 
-  --glass-nav: rgba(13, 16, 23, 0.78);
-  --glass-nav-border: rgba(255, 255, 255, 0.09);
-  --glass-topbar: rgba(13, 16, 23, 0.74);
-  --glass-card: rgba(22, 26, 37, 0.72);
-  --glass-card-hover: rgba(30, 35, 50, 0.86);
+  --glass-nav: rgba(0, 0, 0, 0.88);
+  --glass-nav-border: rgba(255, 255, 255, 0.10);
+  --glass-topbar: rgba(0, 0, 0, 0.86);
+  --glass-card: rgba(255, 255, 255, 0.04);
+  --glass-card-hover: rgba(255, 255, 255, 0.07);
   --glass-card-border: rgba(255, 255, 255, 0.12);
-  --glass-floating: rgba(24, 29, 41, 0.88);
-  --glass-subtle: rgba(255, 255, 255, 0.07);
+  --glass-floating: rgba(0, 0, 0, 0.92);
+  --glass-subtle: rgba(255, 255, 255, 0.05);
   --glass-specular: var(--lg-spec-3);
   --glass-shadow-sm: var(--lg-shadow-1);
   --glass-shadow-md: var(--lg-shadow-2);
@@ -226,7 +226,7 @@ html, body {
   overflow-x: clip !important;
   font-family: var(--font-sans) !important;
 }
-body {
+html[data-theme="dark"], [data-theme="dark"] body {
   background: var(--bg) !important;
   color: var(--text) !important;
   position: relative;

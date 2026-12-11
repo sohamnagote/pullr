@@ -337,14 +337,14 @@ html.no-decor #main {
 [data-theme="dark"] input:not([type=checkbox],[type=radio],[type=file],[type=range]):hover:not(:focus),
 [data-theme="dark"] select:hover:not(:focus),
 [data-theme="dark"] textarea:hover:not(:focus) {
-  background: rgba(42, 42, 44, 0.92) !important;
+  background: rgba(255, 255, 255, 0.06) !important;
   border-color: rgba(255, 255, 255, 0.24) !important;
 }
 
 [data-theme="dark"] input:not([type=checkbox],[type=radio],[type=file],[type=range]):focus,
 [data-theme="dark"] select:focus,
 [data-theme="dark"] textarea:focus {
-  background: rgba(42, 42, 44, 0.96) !important;
+  background: rgba(255, 255, 255, 0.07) !important;
   color: #ffffff !important;
   border-color: var(--brand-press) !important;
   box-shadow: 0 0 0 3px var(--brand-soft) !important;
@@ -860,7 +860,7 @@ label.sw input::after {
 
 /* Floating Selection Bar (Apple Liquid Glass Pill) */
 #selbar {
-  background: rgba(29, 29, 31, 0.84);
+  background: rgba(0, 0, 0, 0.92);
   backdrop-filter: var(--glass-blur-heavy);
   -webkit-backdrop-filter: var(--glass-blur-heavy);
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -1072,9 +1072,7 @@ label.sw input::after {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: rgba(29, 29, 31, 0.84);
-  backdrop-filter: var(--glass-blur-heavy);
-  -webkit-backdrop-filter: var(--glass-blur-heavy);
+  background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: var(--r-lg);
   padding: 10px;
@@ -1169,7 +1167,7 @@ label.sw input::after {
 
 /* Template Cards Grid */
 .tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 12px; max-height: 520px; overflow-y: auto; padding-right: 4px; }
-.tpl-card { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 14px 8px 10px; border-radius: var(--r); border: 1px solid rgba(255,255,255,0.12); background: rgba(39, 39, 41, 0.78); backdrop-filter: var(--glass-blur-mid); -webkit-backdrop-filter: var(--glass-blur-mid); color: #fff; cursor: pointer; text-align: center; position: relative; transition: transform 0.18s var(--ease-apple), border-color 0.18s ease, box-shadow 0.18s ease; box-shadow: var(--glass-shadow-sm), inset 0 1px 0 rgba(255,255,255,0.12); }
+.tpl-card { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 14px 8px 10px; border-radius: var(--r); border: 1px solid rgba(255,255,255,0.12); background: rgba(255, 255, 255, 0.04); color: #fff; cursor: pointer; text-align: center; position: relative; transition: transform 0.18s var(--ease-apple), border-color 0.18s ease; box-shadow: var(--glass-shadow-sm), inset 0 1px 0 rgba(255,255,255,0.12); }
 .tpl-card:hover { transform: translateY(-2px); border-color: var(--brand-press); box-shadow: var(--glass-shadow-md), inset 0 1px 0 rgba(255,255,255,0.18); }
 .tpl-card.on { border-color: var(--brand-press); background: var(--surface-2); box-shadow: 0 0 0 2px var(--brand-line), inset 0 1px 0 rgba(255,255,255,0.22); }
 .tpl-card .fav-star { position: absolute; top: 4px; right: 4px; color: #8e8e93; font-size: 14px; cursor: pointer; padding: 2px; transition: transform 0.14s var(--ease-spring); }
@@ -1551,7 +1549,7 @@ label.ck input{accent-color:var(--brand);margin:0}
 .pick{position:relative}
 .pick .car{width:13px;height:13px;transition:transform .15s ease}
 .pick.open .car{transform:rotate(180deg)}
-.pick-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:30;min-width:230px;max-height:280px;overflow:auto;background:rgba(29,29,31,0.88);backdrop-filter:var(--glass-blur-heavy);-webkit-backdrop-filter:var(--glass-blur-heavy);border:1px solid rgba(255,255,255,0.14);border-radius:14px;padding:6px;box-shadow:var(--glass-shadow-pop);
+.pick-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:30;min-width:230px;max-height:280px;overflow:auto;background:rgba(0,0,0,0.92);backdrop-filter:var(--glass-blur-heavy);-webkit-backdrop-filter:var(--glass-blur-heavy);border:1px solid rgba(255,255,255,0.14);border-radius:14px;padding:6px;box-shadow:var(--glass-shadow-pop);
   opacity:0;visibility:hidden;transform:translateY(-6px);pointer-events:none;transition:opacity .18s ease,transform .18s ease,visibility .18s}
 .pick.open .pick-menu{opacity:1;visibility:visible;transform:none;pointer-events:auto}
 .pick-opt{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;background:transparent;color:#f5f5f7;border-radius:8px;font-size:13px;font-weight:500;text-align:left;cursor:pointer;transition:background-color .15s ease,color .15s ease}
@@ -1813,7 +1811,7 @@ a.ai-link{text-decoration:none}
 .selck input{width:16px;height:16px;accent-color:var(--brand);cursor:pointer;margin:0}
 .clip.picked{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand),var(--glass-shadow-md)}
 #selbar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:60;display:none;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;
-  max-width:calc(100vw - 24px);padding:10px 14px 10px 18px;border-radius:9999px;background:rgba(29,29,31,0.84);backdrop-filter:var(--glass-blur-heavy);-webkit-backdrop-filter:var(--glass-blur-heavy);color:#f5f5f7;font-size:14px;border:1px solid rgba(255,255,255,0.16);box-shadow:0 16px 40px rgba(0,0,0,0.34),inset 0 1px 0 rgba(255,255,255,0.16);animation:appleSelbarEnter 0.24s var(--ease-apple) both}
+  max-width:calc(100vw - 24px);padding:10px 14px 10px 18px;border-radius:9999px;background:rgba(0,0,0,0.92);backdrop-filter:var(--glass-blur-heavy);-webkit-backdrop-filter:var(--glass-blur-heavy);color:#f5f5f7;font-size:14px;border:1px solid rgba(255,255,255,0.16);box-shadow:0 16px 40px rgba(0,0,0,0.34),inset 0 1px 0 rgba(255,255,255,0.16);animation:appleSelbarEnter 0.24s var(--ease-apple) both}
 #selbar.on{display:flex}
 #selbar b{font-weight:600;margin-right:6px}
 #selbar .btn{background:transparent;color:#f5f5f7;border-color:rgba(255,255,255,.22)}
