@@ -134,16 +134,16 @@
 
   --bg: #000000;
   --bg-2: #000000;
-  --surface: #0a0a0c;
-  --surface-2: #121216;
-  --surface-elevated: #18181e;
-  --input-bg: rgba(14, 14, 18, 0.90);
-  --muted: rgba(20, 20, 26, 0.78);
-  --line: rgba(255, 255, 255, 0.09);
+  --surface: #000000;
+  --surface-2: #000000;
+  --surface-elevated: #000000;
+  --input-bg: rgba(255, 255, 255, 0.04);
+  --muted: rgba(255, 255, 255, 0.04);
+  --line: rgba(255, 255, 255, 0.10);
   --line-2: rgba(255, 255, 255, 0.16);
 
   --frame: #000000;
-  --frame-2: #151923;
+  --frame-2: rgba(255, 255, 255, 0.06);
   --frame-line: rgba(255, 255, 255, 0.09);
   --frame-text: #eef2f8;
   --frame-dim: #9ba6b8;
@@ -178,16 +178,16 @@
   --bad-soft: rgba(255, 90, 82, 0.16);
   --live: #ff453a;
 
-  /* Liquid Glass 4-Tier Material Stack (Dark Mode) */
-  --lg-bg-1: rgba(24, 29, 41, 0.42);
-  --lg-bg-2: rgba(18, 22, 31, 0.68);
-  --lg-bg-3: linear-gradient(155deg, rgba(28, 33, 47, 0.76) 0%, rgba(16, 19, 27, 0.66) 100%);
-  --lg-bg-4: linear-gradient(160deg, rgba(34, 40, 56, 0.88) 0%, rgba(19, 23, 33, 0.84) 100%);
+  /* Liquid Glass 4-Tier Material Stack (Dark Mode — True Black + Translucent White) */
+  --lg-bg-1: rgba(255, 255, 255, 0.03);
+  --lg-bg-2: rgba(255, 255, 255, 0.045);
+  --lg-bg-3: linear-gradient(155deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.03) 100%);
+  --lg-bg-4: linear-gradient(160deg, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.90) 100%);
 
   --lg-border-1: rgba(255, 255, 255, 0.08);
   --lg-border-2: rgba(255, 255, 255, 0.11);
   --lg-border-3: rgba(255, 255, 255, 0.14);
-  --lg-border-4: rgba(255, 255, 255, 0.18);
+  --lg-border-4: rgba(255, 255, 255, 0.16);
 
   --lg-spec-1: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --lg-spec-2: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
@@ -396,9 +396,7 @@ dialog, .dlg, .pop, .pick-menu, #selbar, .ntoast, .toast, .savebar, .lg-tooltip 
   color: var(--text) !important;
 }
 dialog::backdrop {
-  background: rgba(4, 6, 10, 0.62) !important;
-  backdrop-filter: saturate(140%) blur(16px) !important;
-  -webkit-backdrop-filter: saturate(140%) blur(16px) !important;
+  background: rgba(0, 0, 0, 0.85) !important;
 }
 [data-theme="light"] dialog::backdrop {
   background: rgba(15, 23, 42, 0.34) !important;
