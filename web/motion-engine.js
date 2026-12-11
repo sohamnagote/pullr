@@ -229,8 +229,27 @@
   }
   installDialogMotion();
 
+  function updateDecorativePause() {
+    const hidden = document.hidden;
+    const heavy = document.documentElement.classList.contains("heavy-processing");
+    let videoPlaying = false;
+    try {
+      const vids = document.querySelectorAll("video");
+      for (let i = 0; i < vids.length; i++) {
+        if (!vids[i].paused && !vids[i].ended) { videoPlaying = true; break; }
+      }
+    } catch {}
+    document.documentElement.classList.toggle("lg-paused", hidden || heavy || videoPlaying);
+  }
+
+  document.addEventListener("visibilitychange", updateDecorativePause);
+  document.addEventListener("play", updateDecorativePause, true);
+  document.addEventListener("pause", updateDecorativePause, true);
+  document.addEventListener("ended", updateDecorativePause, true);
+
   function setHeavyLoad(busy) {
     document.documentElement.classList.toggle("heavy-processing", !!busy);
+    updateDecorativePause();
   }
 
   /* ---------- Restrained Translucent Glass Bubbles & Particle Bursts ---------- */

@@ -447,7 +447,7 @@ dialog.lg-closing::backdrop {
   white-space: nowrap;
   position: relative;
   overflow: hidden;
-  transition: transform var(--dur-micro) var(--ease-spring), background-color var(--dur-hover) var(--ease-smooth), border-color var(--dur-hover) var(--ease-smooth), box-shadow var(--dur-hover) var(--ease-smooth);
+  transition: transform var(--dur-micro) var(--ease-spring), background-color var(--dur-hover) var(--ease-smooth), border-color var(--dur-hover) var(--ease-smooth);
 }
 .btn:hover:not(:disabled), .lg-btn:hover:not(:disabled) {
   transform: translateY(-1px);
@@ -499,7 +499,7 @@ dialog.lg-closing::backdrop {
   color: var(--text) !important;
   border: 1px solid var(--line-2) !important;
   border-radius: var(--r-sm);
-  transition: border-color var(--dur-micro) var(--ease-smooth), box-shadow var(--dur-micro) var(--ease-smooth), background-color var(--dur-micro) var(--ease-smooth);
+  transition: border-color var(--dur-micro) var(--ease-smooth), background-color var(--dur-micro) var(--ease-smooth);
 }
 :where(input:not([type="checkbox"],[type="radio"],[type="file"],[type="range"]), select, textarea):focus,
 .lg-input:focus, .lg-select:focus {
@@ -980,7 +980,7 @@ html.motion-reduced *, html.motion-reduced ::before, html.motion-reduced ::after
   cursor: pointer;
   padding: 0;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
-  transition: transform 150ms var(--ease-spring), border-color 150ms ease, box-shadow 150ms ease;
+  transition: transform 150ms var(--ease-spring), border-color 150ms ease;
 }
 .lg-swatch:hover { transform: scale(1.14); }
 .lg-swatch.on {
@@ -1000,6 +1000,25 @@ html.motion-reduced *, html.motion-reduced ::before, html.motion-reduced ::after
   padding: 2px !important;
   border-radius: 10px !important;
   cursor: pointer;
+}
+/* ---------- 8. 144 HZ PERFORMANCE: CONTENT-VISIBILITY & DECORATIVE PAUSE ---------- */
+.clip, .job, .src-grid > .card, .c-grid > .c-card, .tpl-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 280px 360px;
+}
+html.lg-paused .lg-bubble,
+html.lg-paused .lg-wave i,
+html.lg-paused .lg-detect-beam,
+html.lg-paused .lg-align-tok.active,
+html.heavy-processing .lg-bubble {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 .lg-cwheel-hex {
   width: 108px !important;
