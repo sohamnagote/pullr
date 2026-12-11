@@ -1052,8 +1052,10 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
     cover_t = min(1.2, (end - start) / 2)
     run(["ffmpeg", "-y", "-v", "error", "-ss", f"{cover_t:.2f}", "-i", out_filename, "-frames:v", "1",
          "-q:v", "3", f"{name}.jpg"], cwd=work)
-    for ext in (ext_out, "jpg", "ass"):
+    for ext in (ext_out, "jpg"):
         shutil.move(str(work / f"{name}.{ext}"), str(out_dir / f"{name}.{ext}"))
+    if (work / f"{name}.ass").is_file():
+        shutil.copy2(str(work / f"{name}.ass"), str(out_dir / f"{name}.ass"))
     performance.record_render(max(0.1, float(end) - float(start)), time.perf_counter() - t_render0)
 
     mp4_res = {
