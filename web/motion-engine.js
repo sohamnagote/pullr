@@ -8,7 +8,15 @@
   const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
   const SPRING_EASE = "cubic-bezier(0.34, 1.38, 0.64, 1)";
   const APPLE_EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
+  const EXIT_EASE = "cubic-bezier(0.4, 0, 1, 1)";
   const completedOps = new Set();
+  const activeAnims = new WeakMap();
+  let lastOpenerEl = null;
+
+  document.addEventListener("pointerdown", e => {
+    const el = e.target?.closest?.("button, a, [role=button], .clip, .card, .tile, [data-act]");
+    if (el) lastOpenerEl = el;
+  }, { passive: true, capture: true });
 
   function getMotionPref() {
     try {
@@ -78,6 +86,148 @@
     el.classList.add("lg-err-shake");
     setTimeout(() => el.classList.remove("lg-err-shake"), 320);
   }
+
+  function cancelAnim(el) {
+    const prev = activeAnims.get(el);
+    if (prev) {
+      try { prev.cancel(); } catch {}
+      activeAnims.delete(el);
+    }
+  }
+
+  function animatePage(el) {
+    if (!el || typeof el.animate !== "function" || isReduced()) return null;
+    cancelAnim(el);
+    const dur = getMotionPref() === "subtle" ? 210 : 320;
+    const a = el.animate(
+      [
+        { opacity: 0, transform: "translate3d(0, 10px, 0)" },
+        { opacity: 1, transform: "translate3d(0, 0, 0)" },
+      ],
+      { duration: dur, easing: APPLE_EASE, fill: "both" }
+    );
+    activeAnims.set(el, a);
+    return a;
+  }
+
+  function animateRemove(el, done) {
+    if (!el || typeof el.animate !== "function" || isReduced()) {
+      if (typeof done === "function") done();
+      return;
+    }
+    cancelAnim(el);
+    const a = el.animate(
+      [
+        { opacity: 1, transform: "scale(1)" },
+        { opacity: 0, transform: "scale(0.94)" },
+      ],
+      { duration: 150, easing: EXIT_EASE, fill: "both" }
+    );
+    activeAnims.set(el, a);
+    a.onfinish = () => { if (typeof done === "function") done(); };
+  }
+
+  function animateReorder(container, selector = ".clip, .card, .tile, .appcard") {
+    if (!container || isReduced()) return null;
+    const items = Array.from(container.querySelectorAll(selector));
+    const first = new Map();
+    items.forEach(el => first.set(el, el.getBoundingClientRect()));
+    return () => {
+      items.forEach(el => {
+        const a = first.get(el);
+        const b = el.getBoundingClientRect();
+        if (!a || !b) return;
+        const dx = a.left - b.left, dy = a.top - b.top;
+        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+        cancelAnim(el);
+        const anim = el.animate(
+          [
+            { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+            { transform: "translate3d(0, 0, 0)" },
+          ],
+          { duration: 200, easing: SPRING_EASE, fill: "both" }
+        );
+        activeAnims.set(el, anim);
+      });
+    };
+  }
+
+  function syncTabIndicator(tablist) {
+    if (!tablist || isReduced()) return;
+    const active = tablist.querySelector('[aria-pressed="true"], [aria-selected="true"], .on');
+    let ink = tablist.querySelector(".lg-tab-ink");
+    if (!active) { if (ink) ink.style.opacity = "0"; return; }
+    if (!ink) {
+      ink = document.createElement("span");
+      ink.className = "lg-tab-ink";
+      tablist.prepend(ink);
+    }
+    const baseW = 100;
+    const x = active.offsetLeft;
+    const sx = Math.max(0.2, active.offsetWidth / baseW);
+    ink.style.opacity = "1";
+    ink.style.transform = `translate3d(${x}px, 0, 0) scaleX(${sx})`;
+  }
+
+  function installDialogMotion() {
+    if (typeof HTMLDialogElement === "undefined" || HTMLDialogElement.prototype._klypMotion) return;
+    HTMLDialogElement.prototype._klypMotion = true;
+    const origShowModal = HTMLDialogElement.prototype.showModal;
+    const origClose = HTMLDialogElement.prototype.close;
+
+    HTMLDialogElement.prototype.showModal = function () {
+      cancelAnim(this);
+      this.classList.remove("lg-closing");
+      const opener = lastOpenerEl && lastOpenerEl.isConnected ? lastOpenerEl : document.activeElement;
+      origShowModal.call(this);
+      if (isReduced() || typeof this.animate !== "function") return;
+      let dx = 0, dy = 14;
+      try {
+        if (opener && opener !== document.body && opener.getBoundingClientRect) {
+          const or = opener.getBoundingClientRect();
+          const dr = this.getBoundingClientRect();
+          if (dr.width > 0 && or.width > 0) {
+            dx = Math.max(-220, Math.min(220, (or.left + or.width / 2) - (dr.left + dr.width / 2)));
+            dy = Math.max(-180, Math.min(180, (or.top + or.height / 2) - (dr.top + dr.height / 2)));
+          }
+        }
+      } catch {}
+      const dur = getMotionPref() === "subtle" ? 220 : 320;
+      const a = this.animate(
+        [
+          { opacity: 0, transform: `translate3d(${Math.round(dx * 0.25)}px, ${Math.round(dy * 0.25)}px, 0) scale(0.92)` },
+          { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
+        ],
+        { duration: dur, easing: SPRING_EASE, fill: "both" }
+      );
+      activeAnims.set(this, a);
+    };
+
+    HTMLDialogElement.prototype.close = function (retVal) {
+      if (!this.open || this.classList.contains("lg-closing") || isReduced() || typeof this.animate !== "function") {
+        cancelAnim(this);
+        this.classList.remove("lg-closing");
+        if (this.open) origClose.call(this, retVal);
+        return;
+      }
+      cancelAnim(this);
+      this.classList.add("lg-closing");
+      const dur = getMotionPref() === "subtle" ? 160 : 240; // 25% faster exit
+      const a = this.animate(
+        [
+          { opacity: 1, transform: "scale(1)" },
+          { opacity: 0, transform: "scale(0.94)" },
+        ],
+        { duration: dur, easing: EXIT_EASE, fill: "both" }
+      );
+      activeAnims.set(this, a);
+      a.onfinish = () => {
+        this.classList.remove("lg-closing");
+        if (this.open) origClose.call(this, retVal);
+      };
+    };
+  }
+  installDialogMotion();
 
   function setHeavyLoad(busy) {
     document.documentElement.classList.toggle("heavy-processing", !!busy);
@@ -306,11 +456,15 @@
       else hoverTimer = setTimeout(run, 800);
     }
 
+    let tipHideTimer = 0;
     function hideTip() {
       clearTimeout(hoverTimer);
+      clearTimeout(tipHideTimer);
       activeTarget = null;
       tipEl.classList.remove("show");
-      tipEl.hidden = true;
+      tipHideTimer = setTimeout(() => {
+        if (!activeTarget) tipEl.hidden = true;
+      }, 150);
     }
 
     document.addEventListener("pointerenter", e => {
@@ -354,6 +508,10 @@
     stagger,
     shake,
     setHeavyLoad,
+    animatePage,
+    animateRemove,
+    animateReorder,
+    syncTabIndicator,
   };
   window.PullrBubbles = PullrBubbles;
   window.PullrProcessMotion = PullrProcessMotion;

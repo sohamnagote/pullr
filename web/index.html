@@ -3735,7 +3735,18 @@ function toast(msg, kind = "") {
   const t = document.createElement("div"); t.className = "toast " + kind; t.textContent = msg;
   const box = $("#toasts"); box.append(t);
   try { if (box.matches(":popover-open")) box.hidePopover(); box.showPopover(); } catch {}   // the top layer: above any open dialog
-  setTimeout(() => { t.remove(); if (!box.children.length) try { box.hidePopover(); } catch {} }, kind === "bad" ? 7000 : 3200);
+  if (typeof t.animate === "function" && !window.PullrMotion?.isReduced?.()) {
+    t.animate([{ opacity: 0, transform: "translate3d(0, 8px, 0) scale(0.95)" }, { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" }],
+      { duration: 200, easing: "cubic-bezier(0.34, 1.38, 0.64, 1)", fill: "both" });
+  }
+  setTimeout(() => {
+    const finish = () => { t.remove(); if (!box.children.length) try { box.hidePopover(); } catch {} };
+    if (typeof t.animate === "function" && !window.PullrMotion?.isReduced?.()) {
+      const a = t.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "translate3d(0, -4px, 0) scale(0.95)" }],
+        { duration: 150, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "both" });
+      a.onfinish = finish;
+    } else finish();
+  }, kind === "bad" ? 7000 : 3200);
 }
 const cache = new WeakMap();
 function put(el, html) { if (el && cache.get(el) !== html) { cache.set(el, html); el.innerHTML = html; } }
@@ -4911,6 +4922,7 @@ function go(v, tab, fromHistory) {
   if (window._gaStop) { window._gaStop(); window._gaStop = null; }
   $("#heroSlot").innerHTML = v === "overview" ? `<section class="hero"><h2>Pull the sharpest clips in seconds.</h2>
       <p>Paste a YouTube, Twitch, or Kick link — or drop in local footage. KLYP STUDIO extracts calibrated vertical shorts with accurate captions.</p><div id="add"></div></section>` : "";
+  window.PullrMotion?.animatePage(view);
   if (v === "overview") { view.innerHTML = `<div id="homeLive"></div><div id="homeCamps"></div><div id="ov"></div>`; drawHomeLive(); loadHomeLive(); drawHomeCamps(); if (!S.cp.rows || Date.now() - (S.cp.at || 0) > 600000) loadCampaigns(); }
   else if (v === "library") { view.innerHTML = `<div id="add"></div><div id="bulkBatchesBox"></div><div id="jobs"></div>`; loadBulkBatches(); }
   else if (v === "sources") { view.innerHTML = `<div id="sourcesBox"><p class="sub">Loading saved video sources…</p></div>`; loadSources(); }
@@ -10775,8 +10787,8 @@ document.addEventListener("click", async e => {
     if (a === "cestudtab") {
       D.edTab = d.k;
       $$("#clipdlg .ce-tabs-bar button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.k === d.k)));
+      window.PullrMotion?.syncTabIndicator($("#clipdlg .ce-tabs-bar"));
       $$("#clipdlg .ce-pane").forEach(x => x.hidden = x.dataset.edpane !== d.k);
-      if (d.k === "compliance") studioLoadCompliance(D.jid, D.cid);
       return;
     }
     if (a === "paircreate") {

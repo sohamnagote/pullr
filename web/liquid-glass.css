@@ -26,14 +26,20 @@
   --font-display: "SF Pro Display", "Inter", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
 
-  /* Motion Timing Tokens */
-  --dur-micro: 130ms;
-  --dur-hover: 190ms;
-  --dur-panel: 260ms;
-  --dur-modal: 300ms;
+  /* Motion Timing Tokens (120ms press, 200ms hover/menus, 320ms dialogs/pages, exits 25% faster) */
+  --dur-press: 120ms;
+  --dur-micro: 120ms;
+  --dur-hover: 200ms;
+  --dur-menu: 200ms;
+  --dur-menu-exit: 150ms;
+  --dur-panel: 240ms;
+  --dur-modal: 320ms;
+  --dur-modal-exit: 240ms;
+  --dur-page: 320ms;
   --ease-apple: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.34, 1.38, 0.64, 1);
   --ease-smooth: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
   /* Light Mode Palette — Intentionally Designed Frosted Pearl + Crisp Graphite + Electric Lime/Blue */
   --bg: #eef2f7;
@@ -382,6 +388,33 @@ dialog, .dlg, .pop, .pick-menu, #selbar, .ntoast, .toast, .savebar, .lg-tooltip 
 }
 dialog::backdrop {
   background: rgba(0, 0, 0, 0.85) !important;
+  transition: opacity var(--dur-modal) var(--ease-apple);
+}
+dialog.lg-closing::backdrop {
+  opacity: 0 !important;
+  transition-duration: var(--dur-modal-exit);
+  transition-timing-function: var(--ease-exit);
+}
+.lg-tab-ink {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100px;
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-line);
+  pointer-events: none;
+  transform-origin: left center;
+  transition: transform var(--dur-menu) var(--ease-spring), opacity var(--dur-press) ease;
+  z-index: 0;
+}
+.ce-tabs-bar, .tabs {
+  position: relative;
+}
+.ce-tabs-bar button, .tabs button {
+  position: relative;
+  z-index: 1;
 }
 [data-theme="light"] dialog::backdrop {
   background: rgba(15, 23, 42, 0.34) !important;
