@@ -1021,11 +1021,12 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
                 encoders.append(("hevc_nvenc", [want_pix, "-c:v", "hevc_nvenc", "-preset", nv_pre, "-cq", str(cq_val), "-rc", "vbr", "-b:v", "0"]))
             encoders.append(("libx265", [want_pix, "-c:v", "libx265", "-crf", str(crf_val), "-preset", x_pre]))
         else:
+            prof = ["-profile:v", "high"] if want_pix == "yuv420p" else []
             if _nvenc_ok:
-                encoders.append(("nvenc", [want_pix, "-c:v", "h264_nvenc", "-preset", nv_pre, "-cq", str(cq_val), "-rc", "vbr", "-b:v", "0"]))
+                encoders.append(("nvenc", [want_pix, "-c:v", "h264_nvenc", *prof, "-preset", nv_pre, "-cq", str(cq_val), "-rc", "vbr", "-b:v", "0"]))
             if _qsv_ok and want_pix == "yuv420p":
-                encoders.append(("qsv", ["nv12", "-c:v", "h264_qsv", "-global_quality", str(cq_val), "-preset", "faster"]))
-            encoders.append(("x264", [want_pix, "-c:v", "libx264", "-crf", str(crf_val), "-preset", x_pre]))
+                encoders.append(("qsv", ["nv12", "-c:v", "h264_qsv", *prof, "-global_quality", str(cq_val), "-preset", "faster"]))
+            encoders.append(("x264", [want_pix, "-c:v", "libx264", *prof, "-crf", str(crf_val), "-preset", x_pre]))
 
     err, ok = None, False
     out_filename = f"{name}.{ext_out}"
@@ -1054,8 +1055,10 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
     for ext in (ext_out, "jpg", "ass"):
         shutil.move(str(work / f"{name}.{ext}"), str(out_dir / f"{name}.{ext}"))
     performance.record_render(max(0.1, float(end) - float(start)), time.perf_counter() - t_render0)
-    return {
+
+    mp4_res = {
         "file": out_filename,
+        "master_file": "",
         "cover": f"{name}.jpg",
         "width": out_w,
         "height": out_h,
@@ -1063,3 +1066,36 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
         "is_lossless": tier_info["lossless"],
         "upscaled_from_lower_res": is_upscaled,
     }
+    if callable(extras.get("on_mp4_ready")):
+        try:
+            extras["on_mp4_ready"](mp4_res)
+        except Exception:
+            pass
+
+    master_filename = ""
+    if ext_out == "mp4" and export_quality.get_master_setting() and export_quality.has_free_space():
+        mkv_name = f"{name}.master.mkv"
+        mkv_base = ["ffmpeg", "-y", "-v", "error", "-threads", ff_t, "-filter_complex_threads", ff_t,
+                    "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", "-i", str(src), *more,
+                    "-filter_complex", fc, "-map", f"[{last}]", "-map", a_map]
+        if a_map == "0:a:0":
+            mkv_base += ["-af", af_chain]
+        mkv_base += ["-c:a", "flac"]
+        if q_cfg["preserve_color"]:
+            for ck, flag in (("color_primaries", "-color_primaries"), ("color_transfer", "-color_trc"),
+                             ("color_space", "-colorspace"), ("color_range", "-color_range")):
+                cv = color_meta.get(ck) or ""
+                if cv and cv not in ("unknown", "unspecified"):
+                    mkv_base += [flag, cv]
+        for k, v in (meta or {}).items():
+            if v:
+                mkv_base += ["-metadata", f"{k}={v}"]
+        mkv_base += ["-pix_fmt", want_pix, "-c:v", "ffv1", "-level", "3", "-g", "1", mkv_name]
+        pm = subprocess.run(mkv_base, cwd=work, capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", creationflags=NO_WINDOW, timeout=RENDER_SECONDS)
+        if pm.returncode == 0 and (work / mkv_name).is_file():
+            shutil.move(str(work / mkv_name), str(out_dir / mkv_name))
+            master_filename = mkv_name
+
+    mp4_res["master_file"] = master_filename
+    return mp4_res

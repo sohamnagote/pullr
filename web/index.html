@@ -8703,7 +8703,11 @@ async function drawSettings(bodyOnly, perfRefresh) {
           <button class="btn danger" data-act="delaccount">${ic("trash")}Delete my account</button></section>`;
     }
     if (tab === "storage") {
-      const s = S.stor = await api("/api/storage/dashboard").catch(() => api("/api/storage"));
+      const [s, ms] = await Promise.all([
+        api("/api/storage/dashboard").catch(() => api("/api/storage")),
+        api("/api/export/master-setting").catch(() => ({save_lossless_master: true, master_bytes: 0, master_count: 0, free_bytes: 0})),
+      ]);
+      S.stor = s;
       const usedPct = s.total_gb ? Math.min(100, Math.max(1, 100 * (s.total_gb - s.free_gb) / s.total_gb)) : 0;
       const gb = n => `${Number(n).toLocaleString(undefined, {maximumFractionDigits: 1})} GB`;
       const br = s.breakdown || {};
@@ -8728,7 +8732,13 @@ async function drawSettings(bodyOnly, perfRefresh) {
                 <label class="ck"><input type="checkbox" id="stor_move" checked>Move everything that is in the current folder there too</label>
                 <p class="sub">The change happens the next time KLYP STUDIO starts, so nothing is moved while a video is being made.</p>
                 <div class="row"><button class="btn primary" data-act="storsave">Use this folder</button><button class="btn ghost" data-act="storchange">Cancel</button></div></div>`
-            : `<div class="row" style="margin-top:14px;gap:10px;flex-wrap:wrap"><button class="btn" data-act="storchange">Change folder</button><button class="btn" data-act="storclean">${ic("trash")}Clean temp &amp; cache${s.reclaimable_mb ? ` (${s.reclaimable_mb} MB)` : ""}</button></div>`}</section>
+            : `<div class="row" style="margin-top:14px;gap:10px;flex-wrap:wrap"><button class="btn" data-act="storchange">Change folder</button><button class="btn" data-act="storclean">${ic("trash")}Clean temp &amp; cache${s.reclaimable_mb ? ` (${s.reclaimable_mb} MB)` : ""}</button></div>`}
+          <div class="card" style="padding:14px;margin-top:16px">
+            <label class="sw">
+              <input type="checkbox" id="cfg_save_master" data-act="togglemaster" ${ms.save_lossless_master !== false ? "checked" : ""}>
+              <span>Save lossless master (FFV1 + FLAC MKV)<small>Archives a mathematically lossless 4K MKV alongside every 4K H.264 MP4 posting file. Masters used: <b>${fmtSize(ms.master_bytes || 0)}</b> (${ms.master_count || 0} files) · Free: <b>${fmtSize(ms.free_bytes || 0)}</b></small></span>
+            </label>
+          </div></section>
 
         <section class="set-sec"><h2>Automatic Source Retention</h2>
           <p class="help">Automatically delete only old local original source videos after a retention window. Generated clips, exports, and transcripts remain safe.</p>
@@ -11342,6 +11352,12 @@ document.addEventListener("click", async e => {
       if (S.view === "settings") drawSettings(true);
       toast("Motion preference updated: " + (d.m || "full"), "ok");
       return;
+    }
+    if (a === "togglemaster") {
+      const en = !!$("#cfg_save_master")?.checked;
+      await send("/api/export/master-setting", {save_lossless_master: en}, "PUT");
+      toast(en ? "Lossless MKV master archive enabled." : "Lossless MKV master archive disabled.", "ok");
+      return drawSettings(true);
     }
     if (a === "toggledecor") {
       const off = !!$("#cfg_nodecor")?.checked;

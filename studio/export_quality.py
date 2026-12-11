@@ -61,18 +61,18 @@ CODECS = ("auto", "h264", "h265", "ffv1")
 
 def clean_quality(raw: Any) -> dict[str, Any]:
     r = raw if isinstance(raw, dict) else {}
-    tier = str(r.get("tier") or "high")
+    tier = str(r.get("tier") or "visually_lossless")
     if tier not in QUALITY_TIERS:
-        tier = "high"
-    res = str(r.get("resolution") or "1080p")
+        tier = "visually_lossless"
+    res = str(r.get("resolution") or "4k")
     if res not in RESOLUTIONS:
-        res = "1080p"
+        res = "4k"
     aspect = str(r.get("aspect") or "9:16")
     if aspect not in ASPECTS and aspect != "custom":
         aspect = "9:16"
-    codec = str(r.get("codec") or ("ffv1" if tier == "lossless" else "auto"))
+    codec = str(r.get("codec") or ("ffv1" if tier == "lossless" else "h264"))
     if codec not in CODECS:
-        codec = "auto"
+        codec = "h264"
     fps_raw = str(r.get("fps") or "original").lower()
     fps = fps_raw if fps_raw in ("original", "24", "25", "30", "50", "60") else "original"
     pix = str(r.get("pix_fmt") or "auto").lower()
@@ -93,6 +93,63 @@ def clean_quality(raw: Any) -> dict[str, Any]:
         "preserve_color": bool(r.get("preserve_color", True)),
         "scaler": "lanczos",
     }
+
+
+def _export_cfg_path() -> Path:
+    from . import config
+    return config.DATA_DIR / "export_settings.json"
+
+
+def get_master_setting() -> bool:
+    p = _export_cfg_path()
+    if p.is_file():
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            if "save_lossless_master" in d:
+                return bool(d["save_lossless_master"])
+        except Exception:
+            pass
+    return True
+
+
+def set_master_setting(enabled: bool) -> bool:
+    p = _export_cfg_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"save_lossless_master": bool(enabled)}, indent=2), encoding="utf-8")
+    return bool(enabled)
+
+
+def master_disk_usage() -> dict[str, Any]:
+    import shutil
+    from . import config
+    total_bytes = 0
+    count = 0
+    if config.USERS.is_dir():
+        for f in config.USERS.rglob("*.master.mkv"):
+            try:
+                total_bytes += f.stat().st_size
+                count += 1
+            except OSError:
+                pass
+    try:
+        free_bytes = shutil.disk_usage(config.DATA_DIR).free
+    except OSError:
+        free_bytes = 0
+    return {
+        "save_lossless_master": get_master_setting(),
+        "master_bytes": total_bytes,
+        "master_count": count,
+        "free_bytes": free_bytes,
+    }
+
+
+def has_free_space(min_bytes: int = 2 * 1024 * 1024 * 1024) -> bool:
+    import shutil
+    from . import config
+    try:
+        return shutil.disk_usage(config.DATA_DIR).free >= min_bytes
+    except OSError:
+        return True
 
 
 def resolve_dimensions(q_cfg: dict[str, Any], src_w: int, src_h: int) -> tuple[int, int, bool]:

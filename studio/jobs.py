@@ -1266,10 +1266,25 @@ def render_one(job, clip, words):
         need_dual = bool(dl and raw and dl != tl and not (clip.get("dual_for") == span + [dl] and clip.get("dual_words")))
         need_vcap = not clip.get("social_caption")
 
+        eq = clip.get("export_quality")
+        if not isinstance(eq, dict) or (eq.get("resolution") in (None, "", "1080p") and eq.get("tier") in (None, "", "high")):
+            eq = {"tier": "visually_lossless", "resolution": "4k", "codec": "h264"}
+            clip["export_quality"] = eq
+        def _on_mp4_ready(mp4_res):
+            clip.update(
+                mp4_res,
+                status="done",
+                stage="Archiving master" if not mp4_res.get("master_file") else "Completed",
+                finished_at=round(time.time(), 2),
+                error=None,
+            )
+            save(job)
         extras = {
             **(extras or {}),
             "orig_vol": clip.get("orig_vol") if "orig_vol" in clip else opts.get("orig_vol", 1.0),
             "music_vol": clip.get("music_vol") if "music_vol" in clip else opts.get("music_vol", 0.18),
+            "export_quality": eq,
+            "on_mp4_ready": _on_mp4_ready,
         }
         if dl and raw and dl != tl and not need_dual and clip.get("dual_words"):
             extras = {**(extras or {}), "dual_words": [dict(w, s=w["s"] - off, e=w["e"] - off) for w in clip["dual_words"]]}

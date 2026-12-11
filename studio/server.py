@@ -3161,6 +3161,19 @@ def update_transcription_config(body: dict = Body(...)):
     return {"ok": True, "settings": saved}
 
 
+@app.get("/api/export/master-setting")
+def get_export_master_setting():
+    from . import export_quality
+    return export_quality.master_disk_usage()
+
+
+@app.put("/api/export/master-setting")
+def put_export_master_setting(body: dict = Body(...)):
+    from . import export_quality
+    export_quality.set_master_setting(bool(body.get("save_lossless_master", True)))
+    return export_quality.master_disk_usage()
+
+
 @app.get("/api/transcription/models")
 def get_transcription_models():
     from . import engine_transcribe
