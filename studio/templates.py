@@ -1426,7 +1426,7 @@ def video_thumb(job_id: str):
     if out.is_file():
         return out
     for src in _job_sources(j)[:3]:
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "1", "-i", src, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "5", str(out)],
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "1", "-i", src, "-frames:v", "1", "-vf", "scale=960:-2:flags=lanczos", "-q:v", "3", str(out)],
                        capture_output=True, timeout=60, creationflags=media.NO_WINDOW)
         if out.is_file() and out.stat().st_size > 1000:
             return out
@@ -1508,7 +1508,7 @@ def sample() -> tuple:
     tmp.replace(mp4)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "0", "-i", str(mp4), "-frames:v", "1", "-q:v", "4", str(jpg)],
                    capture_output=True, timeout=60, creationflags=media.NO_WINDOW, check=True)
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(jpg), "-vf", "scale=96:54,boxblur=6:2,eq=brightness=-0.14:saturation=1.15,scale=320:180",
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(jpg), "-vf", "scale=96:54,boxblur=6:2,eq=brightness=-0.14:saturation=1.15,scale=640:360",
                     "-q:v", "5", str(blur)], capture_output=True, timeout=60, creationflags=media.NO_WINDOW, check=True)
     made.write_text(key, encoding="utf-8")
     (d / "style-sample-cam.json").unlink(missing_ok=True)

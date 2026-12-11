@@ -74,7 +74,7 @@
           { opacity: 0, transform: "translate3d(0, 10px, 0) scale(0.985)" },
           { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
         ],
-        { duration: 280, delay, easing: APPLE_EASE, fill: "both" }
+        { duration: 280, delay, easing: APPLE_EASE, fill: "backwards" }
       );
     });
   }
@@ -104,9 +104,10 @@
         { opacity: 0, transform: "translate3d(0, 10px, 0)" },
         { opacity: 1, transform: "translate3d(0, 0, 0)" },
       ],
-      { duration: dur, easing: APPLE_EASE, fill: "both" }
+      { duration: dur, easing: APPLE_EASE, fill: "backwards" }
     );
     activeAnims.set(el, a);
+    a.onfinish = () => { if (activeAnims.get(el) === a) activeAnims.delete(el); };
     return a;
   }
 
@@ -145,9 +146,10 @@
             { transform: `translate3d(${dx}px, ${dy}px, 0)` },
             { transform: "translate3d(0, 0, 0)" },
           ],
-          { duration: 200, easing: SPRING_EASE, fill: "both" }
+          { duration: 200, easing: SPRING_EASE, fill: "backwards" }
         );
         activeAnims.set(el, anim);
+        anim.onfinish = () => { if (activeAnims.get(el) === anim) activeAnims.delete(el); };
       });
     };
   }
@@ -197,9 +199,10 @@
           { opacity: 0, transform: `translate3d(${Math.round(dx * 0.25)}px, ${Math.round(dy * 0.25)}px, 0) scale(0.92)` },
           { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
         ],
-        { duration: dur, easing: SPRING_EASE, fill: "both" }
+        { duration: dur, easing: SPRING_EASE, fill: "backwards" }
       );
       activeAnims.set(this, a);
+      a.onfinish = () => { if (activeAnims.get(this) === a) activeAnims.delete(this); };
     };
 
     HTMLDialogElement.prototype.close = function (retVal) {

@@ -436,7 +436,7 @@ def save_thumb(job_dir: Path, url: str = "", video: Path = None) -> bool:
         if video:
             d = probe(video).get("duration") or 0
             run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{min(3.0, d / 3):.2f}", "-i", str(video),
-                 "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "4", str(out)])
+                 "-frames:v", "1", "-vf", "scale=960:-2:flags=lanczos", "-q:v", "3", str(out)])
             return out.is_file()
     except Exception:
         return False

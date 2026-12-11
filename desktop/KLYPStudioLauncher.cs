@@ -66,6 +66,14 @@ namespace KlypStudioDesktop
         [DllImport("user32.dll")]
         private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDPIAware();
+
+        private static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = (IntPtr)(-4);
+
         [DllImport("shell32.dll", SetLastError = true)]
         private static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string AppID);
 
@@ -127,6 +135,15 @@ namespace KlypStudioDesktop
         [STAThread]
         static int Main(string[] args)
         {
+            try
+            {
+                if (!SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
+                    SetProcessDPIAware();
+            }
+            catch
+            {
+                try { SetProcessDPIAware(); } catch { }
+            }
             try { SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID); } catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -1054,6 +1071,7 @@ namespace KlypStudioDesktop
             public KlypMainForm(string profileDir, string icoPath)
             {
                 _profileDir = profileDir;
+                AutoScaleMode = AutoScaleMode.Dpi;
                 Text = "KLYP STUDIO";
                 BackColor = Color.Black;
                 Size = new Size(1360, 860);
