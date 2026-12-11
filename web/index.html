@@ -8954,7 +8954,7 @@ function drawClipDlg(full) {
     // The clip editor. Left: the clip, and a live preview drawn in the browser while you change the big text, captions,
     // layout or trim (nothing is made on the server until you press Update video). Right: posting and the post text,
     // which save by themselves as you type.
-    D.draft = {...(c.draft || {})}; D.when = "now"; D.view = Object.keys(D.draft).length ? "preview" : "video"; D.edTab ||= "studio";
+    D.draft = {...(c.draft || {})}; D.when = "now"; D.view = Object.keys(D.draft).length ? "preview" : "video"; D.edTab = (D.edTab === "social") ? "social" : "studio";
     const cr = S.creators.find(x => x.id === j.creator), cp = campOf(j), accs = S.accounts || [];
     const done = Object.values(c.posts || {}).filter(p => ["posted", "scheduled", "posting"].includes(p.status));
     const gone = a => done.some(p => p.account ? p.account === a.id : p.account_name === a.name && p.platform === a.platform);
@@ -8965,32 +8965,26 @@ function drawClipDlg(full) {
     const trimMin = Math.max(0, Math.floor((c.start - 15) * 10) / 10);
     const trimMax = Math.ceil(((j.duration && j.duration > c.end ? Math.min(j.duration, c.end + 15) : c.end + 15)) * 10) / 10;
     const tStart = Number(cdVal(c, "start") ?? c.start), tEnd = Number(cdVal(c, "end") ?? c.end);
-    const origVol = Math.round((c.orig_vol ?? 1.0) * 100), musVol = Math.round((c.music_vol ?? 0.18) * 100);
     const edTabBtn = (k, lbl) => `<button type="button" data-act="cestudtab" data-k="${k}" aria-pressed="${D.edTab === k}">${lbl}</button>`;
     dlg.innerHTML = `<div class="ce2 ce3">
       <div class="ce2-l"><div class="ce2-box"><div id="stage" class="ce2-vid">${stage}</div></div>
         <div class="ce-trim" style="margin-top:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface,#fff);color:var(--text)">
           <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12px">
-            <b>Timeline Trim & Word-Sync</b>
+            <b>Timeline Trim &amp; Word-Sync</b>
             <span class="sub" id="cdtrimlen">${fmt(Math.max(0, tEnd - tStart))}</span>
           </div>
           <div style="display:grid;grid-template-columns:42px 1fr 48px;gap:6px;align-items:center;font-size:11px">
             <span class="sub">In</span><input type="range" id="cdtrim_s" min="${trimMin}" max="${trimMax}" step="0.1" value="${tStart}"><span id="cdtrim_sv">${fmt(tStart)}</span>
             <span class="sub">Out</span><input type="range" id="cdtrim_e" min="${trimMin}" max="${trimMax}" step="0.1" value="${tEnd}"><span id="cdtrim_ev">${fmt(tEnd)}</span>
           </div>
-          <div class="row" style="justify-content:space-between;align-items:center;margin-top:8px;gap:6px;flex-wrap:wrap">
-            <div class="row" style="gap:4px">
-              <button type="button" class="btn sm ghost" data-act="clipundo" title="Undo edit" ${c.undo_count ? "" : "disabled"}>Undo (${c.undo_count || 0})</button>
-              <button type="button" class="btn sm ghost" data-act="clipredo" title="Redo edit" ${c.redo_count ? "" : "disabled"}>Redo (${c.redo_count || 0})</button>
-              <button type="button" class="btn sm ghost" data-act="clipsplit" title="Split clip at current playhead">${ic("scissors")}Split</button>
-            </div>
+          <div class="row" style="justify-content:flex-end;align-items:center;margin-top:8px;gap:6px">
             <button type="button" class="btn sm primary" data-act="cdtrimapply">${ic("scissors")}Apply trim</button>
           </div>
           <div class="row" style="justify-content:space-between;align-items:center;margin-top:6px">
             <small class="sub">Click any word to jump audio</small>
             <button type="button" class="btn sm ghost" onclick="window.proOpenTranscriptEditor?.()">${ic("pencil")}Edit Words &amp; Timing</button>
           </div>
-          <div id="clipTranscript" style="max-height:92px;overflow-y:auto;display:flex;flex-wrap:wrap;gap:4px;margin-top:6px"></div>
+          <div id="clipTranscript" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px"></div>
         </div>
       </div>
       <div class="ce2-r">
@@ -9000,11 +8994,7 @@ function drawClipDlg(full) {
           <button type="button" class="btn icon ghost sm" data-act="closedlg" aria-label="Close">${ic("x")}</button></div>
         <div class="ce-tabs-bar" role="tablist">
           ${edTabBtn("studio", "Subtitles & Post")}
-          ${edTabBtn("effects", "Effects & FX")}
-          ${edTabBtn("audio", "Audio Pro")}
-          ${edTabBtn("quality", "Quality & 4K")}
           ${edTabBtn("social", "Social Captions")}
-          ${edTabBtn("compliance", "Compliance")}
         </div>
         <div class="ce-pane" data-edpane="studio" ${D.edTab !== "studio" ? "hidden" : ""}>
           <div class="ce3-f"><label>Title <small id="cdsaved"></small><button type="button" class="btn sm ghost ce3-ai" data-act="writetext">${ic("bolt")}AI Rewrite</button></label><input data-tx="title" maxlength="100" value="${esc(c.title)}" placeholder="What the post is called"></div>
@@ -9069,25 +9059,10 @@ function drawClipDlg(full) {
           <div class="ce3-f"><label>Active Final Social Caption <button type="button" class="btn sm ghost ce3-ai" data-act="igregen">${ic("bolt")}Quick Regen</button></label><textarea data-tx="social_caption" rows="3" maxlength="2500" placeholder="Selected or edited post caption">${esc(clipSocialCaption(j, c))}</textarea></div>
           <div id="socialCaptionsBox">${renderSocialCaptionsList((c.social_captions || {}).captions || [])}</div>
         </div>
-        <div class="ce-pane" data-edpane="effects" ${D.edTab !== "effects" ? "hidden" : ""}><div id="proEffectsPane"><p class="sub">Loading Effects Studio…</p></div></div>
-        <div class="ce-pane" data-edpane="quality" ${D.edTab !== "quality" ? "hidden" : ""}><div id="proQualityPane"><p class="sub">Loading Quality Settings…</p></div></div>
-        <div class="ce-pane" data-edpane="compliance" ${D.edTab !== "compliance" ? "hidden" : ""}><div id="cdComplianceBox"><p class="sub">Loading Campaign Requirements & Compliance…</p></div></div>
-        <div class="ce-pane" data-edpane="audio" ${D.edTab !== "audio" ? "hidden" : ""}>
-          <p class="sub" style="margin:0 0 8px"><b>Audio Pro &amp; Mixer</b> — Speaker speech audio is preserved independently.</p>
-          <div class="card" style="padding:10px 12px;margin-bottom:10px">
-            <div class="mix-row"><span>Speaker Voice Audio</span><input type="range" id="aud_orig" min="0" max="200" value="${origVol}"><b>${origVol}%</b></div>
-            <div class="mix-row"><span>Background Music</span><input type="range" id="aud_musv" min="0" max="150" value="${musVol}"><b>${musVol}%</b></div>
-          </div>
-          <div id="proAudioExtra"></div>
-          <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">
-            <button type="button" class="btn sm primary" data-act="sfxapply">${ic("check")}Apply Audio Mix</button>
-          </div>
-        </div>
         <div class="ce-foot">${c.status === "done" ? `<a class="btn sm ghost" href="${m}${esc(c.file)}?download=1">${ic("down")}Download</a>` : ""}<span class="grow"></span>
           <button class="btn sm ghost" data-act="delclip" data-j="${j.id}" data-c="${esc(c.id)}">${ic("trash")}Delete</button></div>
       </div></div>`;
     cdCal(); schTp(); cdLabel(); vpWire(); loadClipTranscript(j.id, c.id); cciInit(j, c); window.proStudioMount?.(c);
-    if (D.edTab === "compliance") studioLoadCompliance(j.id, c.id);
     const ts = $("#cdtrim_s"), te = $("#cdtrim_e");
     const syncTrim = () => {
       if (!ts || !te) return;
@@ -9097,7 +9072,6 @@ function drawClipDlg(full) {
       D.draft.start = s; D.draft.end = e;
     };
     ts?.addEventListener("input", syncTrim); te?.addEventListener("input", syncTrim);
-    $$(".ce-pane[data-edpane=audio] input[type=range]").forEach(r => r.addEventListener("input", () => { if (r.nextElementSibling) r.nextElementSibling.textContent = r.value + "%"; }));
   } else if (D.sig !== sig) { $("#stage").innerHTML = stage; vpWire(); }
   D.sig = sig;
   put($("#dposts"), c.status === "done" ? clipWhere(c, true) : "");

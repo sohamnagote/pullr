@@ -467,6 +467,7 @@
   }
 
   window.proStudioMount = async function (c) {
+    if (!$("#proEffectsPane") && !$("#proAudioExtra") && !$("#proQualityPane")) return;
     await loadCatalog();
     ensureClipState(c);
     renderEffectsPane();
