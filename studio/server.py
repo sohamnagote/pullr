@@ -3259,6 +3259,66 @@ def export_clip_subtitles(jid: str, cid: str, fmt: str):
         raise HTTPException(400, "Supported formats: srt, vtt, ass")
 
 
+@app.get("/api/jobs/{jid}/clips/{cid}/transcript")
+def get_clip_transcript(jid: str, cid: str):
+    """Return the words actually burned into the clip (custom, translated, fixed, heard, or words.json) as clip-relative times."""
+    job = _job_or_404(jid)
+    clip = next((c for c in job.get("clips", []) if c["id"] == cid), None)
+    if not clip:
+        raise HTTPException(404, "Clip not found")
+    c_start = float(clip.get("start") or 0.0)
+    c_end = float(clip.get("end") or c_start)
+    raw = []
+    source_kind = "words.json"
+    if isinstance(clip.get("custom_words"), list) and clip["custom_words"]:
+        raw = [dict(w) for w in clip["custom_words"] if isinstance(w, dict)]
+        source_kind = "custom"
+    elif isinstance(clip.get("trans_words"), list) and clip["trans_words"]:
+        raw = [dict(w) for w in clip["trans_words"] if isinstance(w, dict)]
+        source_kind = "translated"
+    elif isinstance(clip.get("fixed_words"), list) and clip["fixed_words"]:
+        raw = [dict(w) for w in clip["fixed_words"] if isinstance(w, dict)]
+        source_kind = "fixed"
+    elif isinstance((clip.get("heard") or {}).get("words"), list) and clip["heard"]["words"]:
+        raw = [dict(w) for w in clip["heard"]["words"]
+               if isinstance(w, dict) and c_start - 0.3 <= float(w.get("s") or 0.0) < c_end]
+        source_kind = "heard"
+    else:
+        wfile = Path(job.get("dir") or "") / "words.json"
+        if wfile.is_file():
+            try:
+                all_w = json.loads(wfile.read_text(encoding="utf-8"))
+                raw = [dict(w) for w in all_w
+                       if isinstance(w, dict)
+                       and float(w.get("e", float(w.get("s") or 0.0) + 0.05)) > c_start - 0.5
+                       and float(w.get("s") or 0.0) <= c_end + 0.5]
+            except Exception:
+                raw = []
+
+    rel_words = []
+    for w in raw:
+        ws = float(w.get("s") or 0.0) - c_start
+        we = float(w.get("e") or (float(w.get("s") or 0.0) + 0.06)) - c_start
+        if we <= 0.0:
+            continue
+        rs = round(max(0.0, ws), 3)
+        re_ = round(max(rs + 0.02, we), 3)
+        item = {"w": str(w.get("w") or ""), "s": rs, "e": re_}
+        if "conf" in w:
+            item["conf"] = w["conf"]
+        if "uncertain" in w:
+            item["uncertain"] = w["uncertain"]
+        rel_words.append(item)
+    return {
+        "ok": True,
+        "words": rel_words,
+        "source": source_kind,
+        "clip_start": c_start,
+        "clip_end": c_end,
+        "duration": round(max(0.0, c_end - c_start), 3),
+    }
+
+
 @app.put("/api/jobs/{jid}/clips/{cid}/transcript")
 def update_clip_transcript(jid: str, cid: str, body: dict = Body(...)):
     job = _job_or_404(jid)
@@ -3268,10 +3328,26 @@ def update_clip_transcript(jid: str, cid: str, body: dict = Body(...)):
     custom_words = body.get("words", [])
     if not isinstance(custom_words, list):
         raise HTTPException(400, "Words must be a list")
-    clip["custom_words"] = custom_words
+    c_start = float(clip.get("start") or 0.0)
+    src_words = []
+    for w in custom_words:
+        if not isinstance(w, dict):
+            continue
+        txt = str(w.get("w") or "").strip()
+        if not txt:
+            continue
+        rs = max(0.0, float(w.get("s") or 0.0))
+        re_ = max(rs + 0.02, float(w.get("e") or (rs + 0.06)))
+        item = dict(w, w=txt, s=round(c_start + rs, 3), e=round(c_start + re_, 3))
+        src_words.append(item)
+    clip["custom_words"] = src_words
     jobs.save(job)
+    queued = False
+    if body.get("apply"):
+        jobs.request_render(jid, cid, {})
+        queued = True
     ctx.bump()
-    return {"ok": True, "clip": clip}
+    return {"ok": True, "clip": clip, "queued": queued}
 
 
 @app.post("/api/jobs/{jid}/clips/{cid}/titles")

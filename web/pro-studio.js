@@ -431,8 +431,8 @@
     dlg.onclick = e => {
       const b = e.target.closest("button"); if (!b) return;
       if (b.dataset.trplay != null) {
-        const v = $("#stage video"), c = window.jobOf?.(D.jid)?.clips.find(x => x.id === D.cid);
-        if (v && c) { v.currentTime = Math.max(0, Number(b.dataset.trplay) - Number(c.start || 0)); v.play().catch(() => {}); }
+        const v = $("#stage video");
+        if (v) { v.currentTime = Math.max(0, Number(b.dataset.trplay || 0)); v.play().catch(() => {}); }
       } else if (b.dataset.tradd != null) {
         const idx = Number(b.dataset.tradd), cur = words[idx];
         words.splice(idx + 1, 0, { w: "word", s: cur.e, e: Number((cur.e + 0.25).toFixed(2)) });

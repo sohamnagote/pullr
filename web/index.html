@@ -8914,25 +8914,13 @@ async function loadClipTranscript(jid, cid) {
   const j = jobOf(jid), c = j?.clips.find(x => x.id === cid);
   if (!c) return;
   let words = [];
-  if (Array.isArray(c.custom_words) && c.custom_words.length) {
-    words = c.custom_words.map(w => {
-      const ws = Number(w.clip_s ?? w.s ?? 0), we = Number(w.clip_e ?? w.e ?? ws + 0.06);
-      return {...w, s: ws, e: we, clip_s: ws, clip_e: we};
-    });
-  } else {
-    try {
-      const all_w = await api(`/media/${jid}/words.json`);
-      const cs = Number(c.start || 0), ce = Number(c.end || 0);
-      words = all_w.filter(w => w.e > cs && w.s < ce).map(w => {
-        const ws = Math.max(0, Number((w.s - cs).toFixed(3)));
-        const we = Math.max(ws + 0.02, Number((w.e - cs).toFixed(3)));
-        return {...w, s: ws, e: we, clip_s: ws, clip_e: we, src_s: w.s, src_e: w.e};
-      });
-    } catch {
-      words = [];
-    }
+  try {
+    const res = await api(`/api/jobs/${encodeURIComponent(jid)}/clips/${encodeURIComponent(cid)}/transcript`);
+    words = Array.isArray(res?.words) ? res.words : [];
+  } catch {
+    words = [];
   }
-  D.currentWords = words.map(w => ({...w, clip_s: Number(w.clip_s ?? w.s ?? 0), clip_e: Number(w.clip_e ?? w.e ?? 0)}));
+  D.currentWords = words.map(w => ({...w, s: Number(w.s ?? 0), e: Number(w.e ?? 0), clip_s: Number(w.s ?? 0), clip_e: Number(w.e ?? 0)}));
   renderTranscriptWords();
 }
 
