@@ -179,19 +179,18 @@
       cancelAnim(this);
       this.classList.remove("lg-closing");
       const opener = lastOpenerEl && lastOpenerEl.isConnected ? lastOpenerEl : document.activeElement;
-      origShowModal.call(this);
-      if (isReduced() || typeof this.animate !== "function") return;
       let dx = 0, dy = 14;
       try {
         if (opener && opener !== document.body && opener.getBoundingClientRect) {
           const or = opener.getBoundingClientRect();
-          const dr = this.getBoundingClientRect();
-          if (dr.width > 0 && or.width > 0) {
-            dx = Math.max(-220, Math.min(220, (or.left + or.width / 2) - (dr.left + dr.width / 2)));
-            dy = Math.max(-180, Math.min(180, (or.top + or.height / 2) - (dr.top + dr.height / 2)));
+          if (or.width > 0) {
+            dx = Math.max(-220, Math.min(220, (or.left + or.width / 2) - (window.innerWidth / 2)));
+            dy = Math.max(-180, Math.min(180, (or.top + or.height / 2) - (window.innerHeight / 2)));
           }
         }
       } catch {}
+      origShowModal.call(this);
+      if (isReduced() || typeof this.animate !== "function") return;
       const dur = getMotionPref() === "subtle" ? 220 : 320;
       const a = this.animate(
         [

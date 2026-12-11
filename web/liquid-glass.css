@@ -96,8 +96,8 @@
 
   --lg-blur-1: saturate(140%) blur(10px);
   --lg-blur-2: saturate(165%) blur(18px);
-  --lg-blur-3: saturate(185%) blur(24px);
-  --lg-blur-4: saturate(200%) blur(32px);
+  --lg-blur-3: saturate(150%) blur(12px);
+  --lg-blur-4: saturate(150%) blur(14px);
 
   --lg-border-1: rgba(255, 255, 255, 0.65);
   --lg-border-2: rgba(255, 255, 255, 0.80);
